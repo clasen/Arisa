@@ -2,3 +2,5 @@ allowBuilds:
   puppeteer: true
 overrides:
   ip-address@>=10.0.0 <10.7.4: 10.7.4
+  unzipper@<=0.12.4: 0.12.5
+  unzipper@0.12.5>fs-extra: 11.3.4
