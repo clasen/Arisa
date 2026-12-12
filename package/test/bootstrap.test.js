@@ -49,6 +49,11 @@ test("shared bootstrap policy keeps provider and model ordering stable", () => {
     ["gpt-6.1-sol", "newer", "older"]
   );
   assert.equal(selectByIndex(models, "99"), models[2]);
+
+  const astra = { id: "gpt-6.3-astra" };
+  const codexModels = sortBootstrapModels("openai-codex", [astra, ...models]);
+  assert.equal(selectByIndex(codexModels, ""), astra);
+  assert.equal(selectByIndex(codexModels, "2").id, "gpt-6.1-sol");
 });
 
 test("shared bootstrap input policy preserves localized yes/no and login preference", () => {
