@@ -84,7 +84,25 @@ test("task writes roll back together and unrelated history is not parsed on the 
   await assert.rejects(store.get("history"), /Task storage operation failed/);
 });
 
-test("idle task polling stays within a 32 MiB heap with a large terminal history and does not rewrite it", async (t) => {
+test("bulk cancellation skips large terminal histories and keeps other chats intact", async (t) => {
+  const { store } = await fixture(t);
+  store.read((db) => db.exec(`WITH RECURSIVE ids(i) AS (
+    SELECT 1 UNION ALL SELECT i + 1 FROM ids WHERE i < 150000
+  ) INSERT INTO tasks (id, status, chat_id, created_at, data)
+    SELECT 'done-' || i, 'done', 'owner', 0,
+      json_object('id', 'done-' || i, 'status', 'done', 'payload', json_object('chatId', 'owner'))
+    FROM ids`));
+  await store.addMany(["running", "blocked_auth", "pending"].map((status) => ({
+    status, kind: "agent_task", payload: { chatId: "owner" }
+  })));
+  await store.add({ id: "other", kind: "agent_task", payload: { chatId: "other" } });
+  const removed = await store.cancelAll({ chatId: "owner" });
+  assert.deepEqual(removed.map((task) => task.status), ["running", "blocked_auth", "pending"]);
+  assert.equal((await store.listPage({ chatId: "owner" }, 0)).total, 150000);
+  assert.equal((await store.get("other")).status, "pending");
+});
+
+test("startup and idle polling fit a 32 MiB heap without rewriting compacted history", async (t) => {
   const { storage, store } = await fixture(t);
   await store.list();
   const db = new DatabaseSync(storage.databaseFile);
@@ -92,7 +110,9 @@ test("idle task polling stays within a 32 MiB heap with a large terminal history
     db.exec("BEGIN");
     const insert = db.prepare("INSERT INTO tasks (id, status, chat_id, created_at, data) VALUES (?, 'done', 'owner', 0, ?)");
     for (let i = 0; i < 6000; i++) {
-      insert.run(`history-${i}`, JSON.stringify({ id: `history-${i}`, status: "done", error: "x".repeat(10000) }));
+      insert.run(`history-${i}`, JSON.stringify({
+        id: `history-${i}`, status: "done", payload: { chatId: "owner" }, payloadCompacted: true, error: "x".repeat(10000)
+      }));
     }
     db.exec("COMMIT");
   } finally { db.close(); }
@@ -102,6 +122,7 @@ test("idle task polling stays within a 32 MiB heap with a large terminal history
     import assert from 'node:assert/strict';
     import { TaskStore } from ${JSON.stringify(moduleUrl)};
     const store = new TaskStore(${JSON.stringify(storage)});
+    assert.deepEqual(await store.recoverInterrupted(), []);
     for (let i = 0; i < 200; i++) assert.deepEqual(await store.claimDue(), []);
     console.log('ok');
   `], { timeout: 30000 });

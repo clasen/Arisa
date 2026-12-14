@@ -10,12 +10,12 @@ function id() {
   return crypto.randomUUID();
 }
 
-function withUtf8Bom(content) {
+function encodeArtifactText(filePath, content) {
   const bytes = Buffer.isBuffer(content) ? content : Buffer.from(content, "utf8");
   const body = bytes.subarray(0, UTF8_BOM.length).equals(UTF8_BOM)
     ? bytes.subarray(UTF8_BOM.length)
     : bytes;
-  return Buffer.concat([UTF8_BOM, body]);
+  return /\.(?:txt|md|csv)$/i.test(filePath) ? Buffer.concat([UTF8_BOM, body]) : body;
 }
 
 function isTextMimeType(mimeType = "") {
@@ -31,7 +31,7 @@ function isTextMimeType(mimeType = "") {
 }
 
 function writeArtifactFile(filePath, content) {
-  if (typeof content === "string") return writeFile(filePath, withUtf8Bom(content));
+  if (typeof content === "string") return writeFile(filePath, encodeArtifactText(filePath, content));
   return writeFile(filePath, content);
 }
 
@@ -40,7 +40,7 @@ async function copyArtifactFile(originalPath, destPath, mimeType) {
 
   const content = await readFile(originalPath);
   new TextDecoder("utf-8", { fatal: true }).decode(content);
-  return writeFile(destPath, withUtf8Bom(content));
+  return writeFile(destPath, encodeArtifactText(destPath, content));
 }
 
 class ChatArtifactStore {

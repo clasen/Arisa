@@ -163,6 +163,7 @@ export async function drainChatPromptQueue({
   let currentPrompt = initialPrompt;
   let currentCtx = initialCtx;
   let currentReceipt = initialReceipt;
+  let firstFailure = null;
 
   try {
     await beforeInitialPrompt?.();
@@ -188,8 +189,8 @@ export async function drainChatPromptQueue({
         if (chatState.continueAfterClose && chatState.pendingPrompts.length) {
           await onPromptInterrupted?.(error);
         } else {
+          firstFailure ??= error;
           await onPromptFailure?.(error);
-          throw error;
         }
       } finally {
         currentCtx = null;
@@ -202,6 +203,7 @@ export async function drainChatPromptQueue({
       currentReceipt = queued.receipt;
       chatState.continueAfterClose = false;
     }
+    if (firstFailure) throw firstFailure;
   } finally {
     stopQueuedTelegramTyping(chatState);
     chatState.processing = false;

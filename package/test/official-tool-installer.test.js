@@ -78,10 +78,22 @@ test("every catalog tool is represented in the bundled lock", async () => {
   assert.deepEqual(Object.keys(lock.tools).sort(), catalogNames.sort());
 });
 
-test("every bundled official tool lock matches the catalog source", async () => {
+test("every bundled official tool lock matches the catalog source", async (t) => {
   const lock = JSON.parse(await readFile(new URL("../src/official-tools.lock.json", import.meta.url), "utf8"));
+  const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
+  const catalog = await mkdtemp(path.join(os.tmpdir(), "arisa-catalog-"));
+  t.after(() => rm(catalog, { recursive: true, force: true }));
+  // Local installs and other ignored files are absent from the installer's clean checkout.
+  const ignoredPaths = execFileSync("git", [
+    "ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z", "--", "tools"
+  ], { cwd: repositoryRoot, encoding: "utf8" });
+  const ignored = new Set(ignoredPaths.split("\0").filter(Boolean).map((file) => path.resolve(repositoryRoot, file)));
+  await cp(path.join(repositoryRoot, "tools"), catalog, {
+    recursive: true,
+    filter: (file) => !ignored.has(file)
+  });
   for (const [name, entry] of Object.entries(lock.tools)) {
-    const source = fileURLToPath(new URL(`../../tools/${name}/`, import.meta.url));
+    const source = path.join(catalog, name);
     assert.deepEqual(
       await verifyOfficialToolTree(source, entry.files),
       { files: Object.keys(entry.files).length },

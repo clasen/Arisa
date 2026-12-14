@@ -340,13 +340,13 @@ function sessionEventLogMessage(event) {
 }
 
 export async function collectText(session, prompt, { logger, chatId, onSlowPrompt, onTextUpdate } = {}) {
-  const assistantMessages = [];
+  let completedText = "";
   let assistantMessage = "";
   let assistantErrorMessage = "";
   let slowPromptTimer = null;
   const finishAssistantMessage = () => {
     if (assistantMessage && !isSilentReply(assistantMessage)) {
-      assistantMessages.push(assistantMessage);
+      completedText += assistantMessage + "\n\n";
     }
     assistantMessage = "";
   };
@@ -357,7 +357,7 @@ export async function collectText(session, prompt, { logger, chatId, onSlowPromp
     }
     if (event.type === "message_update" && event.assistantMessageEvent.type === "text_delta") {
       assistantMessage += event.assistantMessageEvent.delta;
-      onTextUpdate?.([...assistantMessages, assistantMessage].join("\n\n"));
+      onTextUpdate?.(completedText + assistantMessage);
     }
     if (event.type === "message_end" && event.message?.role === "assistant") {
       if (event.message.stopReason === "error") {
@@ -393,7 +393,7 @@ export async function collectText(session, prompt, { logger, chatId, onSlowPromp
   }
 
   finishAssistantMessage();
-  return assistantMessages.join("\n\n").trim();
+  return completedText.trim();
 }
 
 const silentReplyTokens = ["NO_REPLY", "SILENT_REPLY", "No reply needed.", "No action needed."];

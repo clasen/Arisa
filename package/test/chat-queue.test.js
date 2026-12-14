@@ -30,3 +30,24 @@ test("execution receipts start only when their queued prompt begins", async () =
   assert.deepEqual(starts, ["second"]);
   await receipt.promise;
 });
+
+test("a failed prompt reports its error and drains queued work in order", async () => {
+  const state = createChatStateStore().get("chat");
+  state.processing = true;
+  const receipt = createPromptExecutionReceipt();
+  const processed = [];
+  const failure = new Error("first prompt failed");
+  queueChatPrompt(state, "second", { receipt });
+  queueChatPrompt(state, "third");
+  await assert.rejects(drainChatPromptQueue({
+    chatState: state,
+    initialPrompt: "first",
+    processPrompt: async ({ prompt }) => {
+      processed.push(prompt);
+      if (prompt === "first") throw failure;
+    }
+  }), failure);
+  assert.deepEqual(processed, ["first", "second", "third"]);
+  assert.deepEqual(await receipt.promise, { status: "completed" });
+  assert.equal(state.processing, false);
+});

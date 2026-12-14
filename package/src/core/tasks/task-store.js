@@ -213,7 +213,7 @@ export class TaskStore {
   async markExecutionStarted(taskId) {
     return this.mutate((tasks) => {
       const task = tasks.find((item) => item.id === taskId);
-      if (!task || task.status !== "running") return { result: null, changed: false };
+      if (!task || task.status !== "running" || task.executionStartedAt) return { result: null, changed: false };
       task.executionStartedAt = new Date().toISOString();
       task.updatedAt = task.executionStartedAt;
       return { result: structuredClone(task) };
@@ -276,7 +276,7 @@ export class TaskStore {
       }
 
       return { result: recovered, changed: recovered.length > 0 || compacted };
-    });
+    }, { recovery: true });
   }
 
   async complete(taskId) {
@@ -452,16 +452,8 @@ export class TaskStore {
 
   async cancelAll(filter = {}) {
     return this.mutate((tasks) => {
-      const removed = [];
-      const remaining = tasks.filter((task) => {
-        if (filter.chatId && String(task.payload?.chatId) !== String(filter.chatId)) return true;
-        if (filter.status && task.status !== filter.status) return true;
-        if (["done", "failed", "outcome_uncertain"].includes(task.status)) return true;
-        removed.push(structuredClone(task));
-        return false;
-      });
-      tasks.splice(0, tasks.length, ...remaining);
+      const removed = tasks.splice(0);
       return { result: removed, changed: removed.length > 0 };
-    }, filter);
+    }, { ...filter, activeOnly: true });
   }
 }

@@ -100,6 +100,10 @@ function whereClause(filter, values) {
     }
   }
   if (filter.activeOnly) conditions.push(`status IN ${activeStatusesSql}`);
+  if (filter.recovery) {
+    conditions.push(`(status = 'running' OR
+      (status NOT IN ${activeStatusesSql} AND json_extract(data, '$.payloadCompacted') IS NOT 1))`);
+  }
   if (filter.due) {
     conditions.push("status IN ('pending', 'blocked_auth')", "run_at <= ?");
     values.push(filter.due.now);

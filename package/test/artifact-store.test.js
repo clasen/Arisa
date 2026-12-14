@@ -133,7 +133,7 @@ test("writes generated text file artifacts as BOM UTF-8", async () => {
   assert.deepEqual(await readFile(artifact.path), Buffer.from(`\ufeff${content}`, "utf8"));
 });
 
-test("normalizes copied generated text files to BOM UTF-8", async () => {
+test("copied JSON exports remain parseable as UTF-8 without a BOM", async () => {
   await resetHome();
   const originalDir = await mkdtemp(path.join(os.tmpdir(), "arisa-source-file-"));
   const originalPath = path.join(originalDir, "report.json");
@@ -148,8 +148,21 @@ test("normalizes copied generated text files to BOM UTF-8", async () => {
     source: { type: "tool", toolName: "reporter" }
   });
 
-  assert.deepEqual(await readFile(artifact.path), Buffer.from(`\ufeff${content}`, "utf8"));
+  assert.deepEqual(JSON.parse(await readFile(artifact.path, "utf8")), JSON.parse(content));
   assert.equal(await readFile(originalPath, "utf8"), content);
+});
+
+test("generated structured files omit the BOM while CSV exports keep it", async () => {
+  await resetHome();
+  const store = new ArtifactStore().forChat("chat-1");
+  for (const [fileName, mimeType, content] of [
+    ["data.json", "application/json", '{"name":"Ñ"}'],
+    ["feed.xml", "application/xml", "<item/>"],
+    ["report.csv", "text/csv", "name,value\n"]
+  ]) {
+    const artifact = await store.createGeneratedFile({ fileName, mimeType, content, kind: "document" });
+    assert.equal(await readFile(artifact.path, "utf8"), fileName.endsWith(".csv") ? "\ufeff" + content : content);
+  }
 });
 
 test("does not duplicate an existing UTF-8 BOM", async () => {

@@ -32,11 +32,9 @@ export function createTaskRunner({ taskStore, dispatch, laneKey = (task) => task
 
   async function executeClaimedTask(task) {
     try {
-      await taskStore.markExecutionStarted?.(task.id);
+      const started = await taskStore.markExecutionStarted(task.id);
+      if (!started) return { taskId: task.id, status: "missing" };
       await dispatch(task);
-      await taskStore.complete(task.id);
-      logger?.log("tasks", `task ${task.id} completed after confirmed execution`);
-      return { taskId: task.id, status: "completed" };
     } catch (error) {
       const updated = error?.authBlocked === true
         ? await taskStore.blockAuth(task.id, error, error.authResolution)
@@ -44,11 +42,25 @@ export function createTaskRunner({ taskStore, dispatch, laneKey = (task) => task
             retryable: error?.retryable !== false,
             ...(error?.outcomeUncertain === true ? { outcomeUncertain: true } : {})
           });
-      const status = updated?.status || "missing";
-      logger?.log("tasks", `task ${task.id} ${status}: ${errorMessage(error)}`);
-      await reportTerminalFailure(task, updated, error);
-      return { taskId: task.id, status, error: errorMessage(error) };
+      return reportFailure(task, updated, error);
     }
+
+    try {
+      await taskStore.complete(task.id);
+    } catch (error) {
+      // Dispatch succeeded. Retrying the action could repeat an external effect.
+      const updated = await taskStore.retryOrFail(task.id, error, { retryable: false, outcomeUncertain: true });
+      return reportFailure(task, updated, error);
+    }
+    logger?.log("tasks", `task ${task.id} completed after confirmed execution`);
+    return { taskId: task.id, status: "completed" };
+  }
+
+  async function reportFailure(task, updated, error) {
+    const status = updated?.status || "missing";
+    logger?.log("tasks", `task ${task.id} ${status}: ${errorMessage(error)}`);
+    await reportTerminalFailure(task, updated, error);
+    return { taskId: task.id, status, error: errorMessage(error) };
   }
 
   function runClaimedTask(task) {

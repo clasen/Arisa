@@ -5,6 +5,7 @@ import { createTelegramTaskDispatcher } from "../src/transport/telegram/task-dis
 function createHarness(overrides = {}) {
   const calls = [];
   const taskStore = {
+    async markExecutionStarted(id) { return { id, status: "running" }; },
     async fail(...args) { calls.push(["fail", ...args]); return { status: "failed" }; },
     async complete(...args) { calls.push(["complete", ...args]); return { status: "done" }; },
     async blockAuth(taskId, error, resolution) {
@@ -113,6 +114,22 @@ test("runs poll tools headlessly and confirms their result", async () => {
     ["runTool", { name: "checker", request: { args: { cursor: "4" } }, chatId: 123 }],
     ["complete", "poll-1"]
   ]);
+});
+
+test("poll results inherit the scheduled topic for follow-up events", async () => {
+  const { calls, dispatcher } = createHarness();
+  for (const chatId of [123, -1001]) {
+    const route = { transport: "telegram", destination: { chatId, threadId: 87 } };
+    await dispatcher.runClaimedTask({
+      id: "topic-poll",
+      kind: "poll_tool",
+      payload: { chatId: 123, toolName: "checker" },
+      route
+    });
+    const [, input] = calls.at(-2);
+    assert.equal(input.chatId, 123);
+    assert.deepEqual(input.taskContext, route);
+  }
 });
 
 test("pauses a poll once when its tool reports terminal authentication failure", async () => {

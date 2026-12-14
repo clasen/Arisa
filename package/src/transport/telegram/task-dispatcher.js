@@ -72,10 +72,11 @@ export function createTelegramTaskDispatcher({
   const agentTimeoutMs = boundedTimeout(taskTimeouts.agentTimeoutMs, 15 * 60_000);
   const eventTimeoutMs = boundedTimeout(taskTimeouts.eventTimeoutMs, 5 * 60_000);
 
-  const runHeadlessTool = (toolName, chatId, args) => agentManager.runTool({
+  const runHeadlessTool = (toolName, chatId, args, route) => agentManager.runTool({
     name: toolName,
     request: { args },
-    chatId
+    chatId,
+    ...(route ? { taskContext: route } : {})
   });
 
   function throwToolFailure(result, toolName, fallbackResolution) {
@@ -156,7 +157,7 @@ export function createTelegramTaskDispatcher({
     if (!toolName) throw new NonRetryableTaskError("poll_tool missing toolName");
     logger?.log("tasks", `polling tool ${toolName} (task ${task.id}) for chat ${chatId}`);
 
-    const runTool = (args) => runHeadlessTool(toolName, chatId, args);
+    const runTool = (args) => runHeadlessTool(toolName, chatId, args, task.route);
 
     if (task.authBlock) {
       const probe = await runTool(task.authBlock.probeArgs || {});
