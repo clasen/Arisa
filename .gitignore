@@ -2,6 +2,10 @@
 node_modules/
 .pnpm-store/
 
+# Compiled TypeScript entry points and modules
+/package/bin/*.js
+/package/src/**/*.js
+
 # Runtime state, artifacts index, and downloaded media (see src/core/artifacts)
 data/
 

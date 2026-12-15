@@ -1,16 +1,27 @@
 {
   "name": "arisa",
-  "version": "5.9.1",
+  "version": "5.9.2",
   "description": "Telegram + Pi Agent modular assistant",
   "type": "module",
   "main": "src/index.js",
   "bin": {
     "arisa": "bin/arisa.js"
   },
+  "files": [
+    "bin/*.js",
+    "src/**/*.js",
+    "src/official-tools.lock.json",
+    "test",
+    "test-fixtures",
+    "*.md",
+    "pnpm-workspace.yaml"
+  ],
   "scripts": {
+    "build": "tsc && node -e \"require('node:fs').chmodSync('bin/arisa.js', 0o755)\"",
+    "typecheck": "tsc --noEmit",
     "start": "node src/index.js",
     "bootstrap": "node src/index.js --bootstrap",
-    "test": "node --test"
+    "test": "npm run build && node --test"
   },
   "keywords": [
     "telegram",
@@ -50,5 +61,9 @@
     "@earendil-works/pi-coding-agent": "1.10.0",
     "@sinclair/typebox": "^0.34.41",
     "grammy": "^1.42.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "typescript": "^5.9.3"
   }
 }
