@@ -1,7 +1,7 @@
 {
   "version": 1,
   "repository": "https://github.com/clasen/Arisa.git",
-  "commit": "7df166e53e8a5bf9bf8593d959157c74febad607",
+  "commit": "2fc06b0fe997e7651edede622279da5e656c1ce8",
   "tools": {
     "arca-invoice": {
       "version": "0.3.0",
@@ -141,7 +141,7 @@
         "config.js": "14fd5f6796a861dd4fc5068b4c785ab341664b2c439fee9836963bbbc84473fb",
         "index.js": "359dba7f41e9c22a72ca8cefdb2ddf95eb86ee1d85ed1ae9a7768d8a9f3f575a",
         "operation-timeout.js": "534f88ed01461cfba050663c58364b1639ad2c7eaf5dfe6796730fda67bd1329",
-        "package.json": "94c9825c5c423dc950cb8f3516bb3e6c2e0d3214233c10182c4f0c76c7daf620",
+        "package.json": "3e094bdcb28068922be22878b2f859f3f5250aa314cc5aa54128753c622143b7",
         "semantic-search.js": "c3d5024ddfba956322841dda6ed98080f3626c04e605805a768d82f5e825592a",
         "semantic-warmup.js": "87004630d06e7b506b89e36b3b0db1a02ad329aabb12ba5df3928a47217ca64a",
         "test/operation-timeout.test.js": "8c669e9f3e0044273840d7fa347e70c671410b3938f10a7c70e3ea6e18396ea8",
@@ -435,7 +435,7 @@
         "audio-route.js": "031d7291671a8effb0b8cfbb8a5b3ffe07f1cca6d6c4dbadf33d257693d69b01",
         "config.js": "3b717a6f97f1fad9594cfb18168eed8f87d672be10a8fc0fe19c39b44f87fe8b",
         "index.js": "800bef1d04ce63eae32b807913c88929db9407e281a630cbc759b4d9401806f2",
-        "package.json": "9b24cf9ee5c3911f2a1024efde2e0101211892c70c8b5c6219bd0f8567e35638",
+        "package.json": "7447296f58a3cc39a630dc7fee065d92b9718bc266cf2d6cb4993058fc81962f",
         "root-text.js": "cfc28fdd2dd145e21093e92b7a09ce90783aebd5a7698e40fb053036fe9d6b60",
         "site-registration.js": "bd72de147a6ed1dbc6e3d6806173eb9baf80849989283eab63fd85a77913f132",
         "static-deploy.js": "2c18622e4eeef77233d6d3dd86ef780e2604083a2e18fd474a8f7673adeffd5e",

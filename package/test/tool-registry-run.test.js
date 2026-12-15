@@ -1,26 +1,17 @@
 import assert from "node:assert/strict";
-import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import os from "node:os";
+import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
-
-const homeDir = await mkdtemp(path.join(os.tmpdir(), "arisa-tool-registry-home-"));
-process.env.HOME = homeDir;
-process.env.USERPROFILE = homeDir;
+import { homeDir, resetHome } from "../test-fixtures/arisa-home.js";
 
 const { ToolRegistry, createToolOutputParser, isolatedToolProcessInvocation, readyDaemonAdmission } = await import("../src/core/tools/tool-registry.js");
 const { createToolOutputParser: directToolOutputParser } = await import("../src/core/tools/tool-process-output.js");
 const { isolatedToolProcessInvocation: directToolProcessInvocation } = await import("../src/core/tools/tool-process-runner.js");
 const {
-  arisaHomeDir,
   arisaPackageDir,
   arisaIpcSocketFile,
   toolsDir
 } = await import("../src/runtime/paths.js");
-
-async function resetHome() {
-  await rm(arisaHomeDir, { recursive: true, force: true });
-}
 
 async function createFakeTool(name = "fake-tool", manifestOverrides = {}) {
   const dir = path.join(toolsDir, name);
@@ -481,6 +472,30 @@ while (true) retained.push(new Array(1_000_000).fill("heap-pressure"));
   const healthy = await registry.run({ name: "healthy-after-oom", chatId: "chat-1", request: { args: {} } });
   assert.equal(healthy.ok, true);
 });
+
+for (const [scenario, finish] of [
+  ["while the tool is running", "setTimeout(() => { globalThis.retained = null; succeed(); }, 1000);"],
+  ["when the tool exits before the first sample", "succeed(); process.exit(0);"]
+]) {
+  test(`enforces the heap budget below the RSS limit ${scenario}`, async () => {
+    await resetHome();
+    const dir = await createFakeTool("heap-budget-tool", {
+      execution: { maxHeapMb: 64, maxMemoryMb: 384 }
+    });
+    await writeFile(path.join(dir, "index.js"), `
+globalThis.retained = Array.from({ length: 12 }, () => new Array(1_000_000).fill("retained"));
+function succeed() { process.stdout.write(JSON.stringify({ ok: true })); }
+${finish}
+`, "utf8");
+    const registry = new ToolRegistry({
+      executionPolicy: { maxWorkerRssMb: 4096, maxSwapUsedPercent: 100, toolMemoryPollIntervalMs: 50 }
+    });
+    await registry.load();
+    const failed = await registry.run({ name: "heap-budget-tool", chatId: "chat-1", request: { args: {} } });
+    assert.equal(failed.ok, false);
+    assert.match(failed.error, /exceeded its isolated memory limit/);
+  });
+}
 
 test("stops a tool whose RSS exceeds its memory limit outside the JS heap", async () => {
   await resetHome();

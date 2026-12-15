@@ -1,12 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
-import os from "node:os";
+import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-
-const homeDir = await mkdtemp(path.join(os.tmpdir(), "arisa-daemon-test-"));
-process.env.ARISA_HOME = homeDir;
+import { testHome as homeDir } from "../test-fixtures/arisa-home.js";
 
 const policy = {
   supervisorIntervalMs: 20,
@@ -89,6 +86,12 @@ test.after(async () => {
     await stopManagedDaemon({ toolName: "fake-daemon", scope }).catch(() => {});
   }
   await rm(homeDir, { recursive: true, force: true });
+});
+
+test("uses the test home for both daemon state and policy after earlier imports", async () => {
+  const { loadDaemonPolicy } = await import("../src/core/tools/daemon-policy.js");
+  assert.equal(daemonPaths("fake-daemon").root, path.join(homeDir, "state", "tools", "fake-daemon"));
+  assert.equal((await loadDaemonPolicy()).heartbeatIntervalMs, policy.heartbeatIntervalMs);
 });
 
 test("preserves daemon client and protocol exports through the runtime facade", () => {

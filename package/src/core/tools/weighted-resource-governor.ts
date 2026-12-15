@@ -1,9 +1,9 @@
 import type { ArisaError, Logger } from "../types.js";
+import { toolExecutionConfigDefaults } from "../config/config-defaults.js";
 import { memoryPressureReason, readMemoryPressure } from "./memory-pressure.js";
 
 const defaultCapacity = 2;
 const defaultMaxQueuedPerClass = 100;
-const defaultMaxWorkerRssMb = 384;
 const defaultMaxSwapUsedPercent = 95;
 const defaultInitialToolMemoryMb = 384;
 const defaultMinimumToolMemoryMb = 128;
@@ -57,6 +57,10 @@ export function normalizeToolExecution(execution?: Record<string, unknown> | nul
   };
 }
 
+export function normalizeMaxWorkerRssMb(value: unknown) {
+  return boundedInteger(value, toolExecutionConfigDefaults.maxWorkerRssMb, 64, 65_536);
+}
+
 export function normalizeToolExecutionPolicy(policy: Record<string, any> = {}) {
   const configuredCapacities = policy?.capacities && typeof policy.capacities === "object" && !Array.isArray(policy.capacities)
     ? policy.capacities
@@ -68,7 +72,7 @@ export function normalizeToolExecutionPolicy(policy: Record<string, any> = {}) {
   return {
     defaultCapacity: positiveInteger(policy?.defaultCapacity, defaultCapacity),
     maxQueuedPerClass: positiveInteger(policy?.maxQueuedPerClass, defaultMaxQueuedPerClass),
-    maxWorkerRssMb: boundedInteger(policy?.maxWorkerRssMb, defaultMaxWorkerRssMb, 64, 65_536),
+    maxWorkerRssMb: normalizeMaxWorkerRssMb(policy?.maxWorkerRssMb),
     maxSwapUsedPercent: boundedInteger(policy?.maxSwapUsedPercent, defaultMaxSwapUsedPercent, 1, 100),
     initialToolMemoryMb: boundedInteger(policy?.initialToolMemoryMb, defaultInitialToolMemoryMb, 128, 16_384),
     minimumToolMemoryMb: boundedInteger(policy?.minimumToolMemoryMb, defaultMinimumToolMemoryMb, 64, 4096),

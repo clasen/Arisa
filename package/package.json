@@ -1,6 +1,6 @@
 {
   "name": "arisa",
-  "version": "5.9.2",
+  "version": "5.9.3",
   "description": "Telegram + Pi Agent modular assistant",
   "type": "module",
   "main": "src/index.js",
@@ -13,6 +13,7 @@
     "src/official-tools.lock.json",
     "test",
     "test-fixtures",
+    "bunfig.toml",
     "*.md",
     "pnpm-workspace.yaml"
   ],

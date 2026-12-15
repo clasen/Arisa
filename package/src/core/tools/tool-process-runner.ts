@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
+import { fileURLToPath } from "node:url";
 import { StringDecoder } from "node:string_decoder";
 import { arisaIpcSocketFile, arisaPackageDir } from "../../platform/paths.js";
 import { daemonConfigDefaults } from "../config/config-defaults.js";
@@ -15,6 +16,19 @@ const mebibyte = 1024 * 1024;
 
 export function toolProcessEnv() {
   return { ...process.env, ARISA_PACKAGE_DIR: arisaPackageDir, ARISA_IPC_SOCKET: arisaIpcSocketFile };
+}
+
+export function toolProcessInvocation(args: string[], execution: { maxHeapMb: number } | null, pollIntervalMs: number) {
+  const env: NodeJS.ProcessEnv = toolProcessEnv();
+  const runtimeArgs: string[] = [];
+  if (execution && process.versions.bun) {
+    runtimeArgs.push("--preload", fileURLToPath(new URL("./bun-tool-heap.js", import.meta.url)));
+    env.ARISA_TOOL_HEAP_MB = String(execution.maxHeapMb);
+    env.ARISA_TOOL_HEAP_POLL_MS = String(pollIntervalMs);
+  } else if (execution) {
+    runtimeArgs.push(`--max-old-space-size=${execution.maxHeapMb}`);
+  }
+  return { ...isolatedToolProcessInvocation([...runtimeArgs, ...args], execution), env };
 }
 
 export function isolatedToolProcessInvocation(nodeArgs: string[], execution: Record<string, any> | null, {

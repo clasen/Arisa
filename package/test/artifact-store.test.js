@@ -1,19 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-
-const homeDir = await mkdtemp(path.join(os.tmpdir(), "arisa-artifact-store-home-"));
-process.env.HOME = homeDir;
-process.env.USERPROFILE = homeDir;
+import { resetHome } from "../test-fixtures/arisa-home.js";
 
 const { ArtifactStore } = await import("../src/core/artifacts/artifact-store.js");
-const { arisaHomeDir, getChatArtifactsIndexFile } = await import("../src/runtime/paths.js");
-
-async function resetHome() {
-  await rm(arisaHomeDir, { recursive: true, force: true });
-}
+const { getChatArtifactsIndexFile } = await import("../src/runtime/paths.js");
 
 test("creates, persists, reads, and lists text artifacts by recency", async () => {
   await resetHome();

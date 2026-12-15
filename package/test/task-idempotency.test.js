@@ -1,19 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
-import os from "node:os";
-import path from "node:path";
 import test from "node:test";
-
-const homeDir = await mkdtemp(path.join(os.tmpdir(), "arisa-task-idempotency-home-"));
-process.env.HOME = homeDir;
-process.env.USERPROFILE = homeDir;
+import { resetHome } from "../test-fixtures/arisa-home.js";
 
 const { TaskStore } = await import("../src/core/tasks/task-store.js");
 const { createTaskRunner } = await import("../src/core/tasks/task-runner.js");
-const { arisaHomeDir } = await import("../src/runtime/paths.js");
 
 test("two concurrent dispatchers execute one task id exactly once", async () => {
-  await rm(arisaHomeDir, { recursive: true, force: true });
+  await resetHome();
   const seedStore = new TaskStore();
   await seedStore.add({
     id: "single-execution",

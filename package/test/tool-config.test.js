@@ -1,12 +1,7 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile } from "node:fs/promises";
-import os from "node:os";
-import path from "node:path";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
-
-const homeDir = await mkdtemp(path.join(os.tmpdir(), "arisa-tool-config-home-"));
-process.env.HOME = homeDir;
-process.env.USERPROFILE = homeDir;
+import "../test-fixtures/arisa-home.js";
 
 const {
   loadToolConfig,

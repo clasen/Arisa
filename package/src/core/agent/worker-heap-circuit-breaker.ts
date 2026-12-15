@@ -1,6 +1,8 @@
 import type { ArisaConfig } from "../config/config-defaults.js";
 import type { Logger } from "../types.js";
 import v8 from "node:v8";
+import { javascriptHeapUsed } from "../../platform/heap.js";
+import { normalizeMaxWorkerRssMb } from "../tools/weighted-resource-governor.js";
 
 const defaults = Object.freeze({
   enabled: true,
@@ -31,9 +33,20 @@ function normalizeConfig(config: Partial<ArisaConfig["pi"]["heapCircuitBreaker"]
   };
 }
 
-export function readWorkerHeapPressure({ memoryUsage = process.memoryUsage, heapStatistics = v8.getHeapStatistics }: { memoryUsage?: () => NodeJS.MemoryUsage; heapStatistics?: typeof v8.getHeapStatistics } = {}) {
-  const heapUsed = Math.max(0, Number(memoryUsage().heapUsed) || 0);
-  const heapLimit = Math.max(1, Number(heapStatistics().heap_size_limit) || 1);
+export function readWorkerHeapPressure({
+  memoryUsage = process.memoryUsage,
+  heapStatistics = process.versions.bun ? undefined : v8.getHeapStatistics,
+  maxWorkerRssMb
+}: {
+  memoryUsage?: () => NodeJS.MemoryUsage;
+  heapStatistics?: typeof v8.getHeapStatistics;
+  maxWorkerRssMb?: number;
+} = {}) {
+  const heapUsed = javascriptHeapUsed(memoryUsage());
+  // Bun's emulated V8 limit grows with RSS. Use the worker budget as a fixed ceiling.
+  const heapLimit = heapStatistics
+    ? Math.max(1, Number(heapStatistics().heap_size_limit) || 1)
+    : normalizeMaxWorkerRssMb(maxWorkerRssMb) * 1024 * 1024;
   return {
     heapUsed,
     heapLimit,

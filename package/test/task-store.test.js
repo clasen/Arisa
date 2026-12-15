@@ -1,20 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import os from "node:os";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
-
-const homeDir = await mkdtemp(path.join(os.tmpdir(), "arisa-task-store-home-"));
-process.env.HOME = homeDir;
-process.env.USERPROFILE = homeDir;
+import { resetHome } from "../test-fixtures/arisa-home.js";
 
 const { TaskStore } = await import("../src/core/tasks/task-store.js");
 const { createCapabilityService, resolveScheduledTaskListLimit } = await import("../src/core/capabilities/capability-service.js");
-const { arisaHomeDir, tasksFile } = await import("../src/runtime/paths.js");
-
-async function resetHome() {
-  await rm(arisaHomeDir, { recursive: true, force: true });
-}
+const { tasksFile } = await import("../src/runtime/paths.js");
 
 test("adds tasks and lists them by chat, status, and kind", async () => {
   await resetHome();

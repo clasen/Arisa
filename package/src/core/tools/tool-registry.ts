@@ -13,10 +13,9 @@ import { ToolUsageStore } from "./tool-usage-store.js";
 import { inspectToolDependencies, normalizeToolDependencies } from "./tool-dependencies.js";
 import { normalizeToolExecution, normalizeToolExecutionPolicy, WeightedResourceGovernor } from "./weighted-resource-governor.js";
 import {
-  isolatedToolProcessInvocation,
   runToolHelpProcess,
   runToolProcess,
-  toolProcessEnv
+  toolProcessInvocation
 } from "./tool-process-runner.js";
 
 export { createToolOutputParser } from "./tool-process-output.js";
@@ -368,15 +367,10 @@ export class ToolRegistry {
     const lease = await this.executionGovernor.acquire(tool.execution, `${name}:help`);
     try {
       const execution = executionForLease(tool.execution, lease);
-      const nodeArgs = [
-        ...(execution?.maxHeapMb ? [`--max-old-space-size=${execution!.maxHeapMb}`] : []),
-        tool.entry,
-        "--help"
-      ];
-      const invocation = isolatedToolProcessInvocation(nodeArgs, execution);
+      const invocation = toolProcessInvocation([tool.entry, "--help"], execution, this.memoryPollIntervalMs);
       const result = await runToolHelpProcess(invocation.command, invocation.args, {
         cwd: tool.dir,
-        env: toolProcessEnv(),
+        env: invocation.env,
         timeoutMs: this.helpTimeoutMs,
         killGraceMs: this.killGraceMs,
         maxOutputBytes: execution?.maxOutputBytes || daemonConfigDefaults.ipcFrameBytes,
@@ -530,20 +524,15 @@ export class ToolRegistry {
       } else {
         await writeFile(requestFile, `${JSON.stringify(enrichedRequest, null, 2)}\n`, "utf8");
         const execution = executionForLease(tool.execution, lease);
-        const nodeArgs = [
-          ...(execution?.maxHeapMb ? [`--max-old-space-size=${execution!.maxHeapMb}`] : []),
-          tool.entry,
-          "run",
-          "--request-file",
-          requestFile
-        ];
-        const processInvocation = isolatedToolProcessInvocation(nodeArgs, execution);
+        const processInvocation = toolProcessInvocation(
+          [tool.entry, "run", "--request-file", requestFile], execution, this.memoryPollIntervalMs
+        );
         if (processInvocation.isolated) {
           this.logger?.log("tools", `${name} isolated at ${execution!.maxMemoryMb} MiB total memory (${execution!.maxHeapMb} MiB heap)`);
         }
         const processResult = await runToolProcess(processInvocation.command, processInvocation.args, {
           cwd: tool.dir,
-          env: toolProcessEnv(),
+          env: processInvocation.env,
           onEvent,
           parserName: name,
           maxFrameBytes: daemonConfigDefaults.ipcFrameBytes,

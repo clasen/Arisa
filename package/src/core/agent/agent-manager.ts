@@ -26,7 +26,7 @@ import {
 import { createPiCapabilityTools } from "./pi-capability-tools.js";
 import { ToolResourceNoteStore } from "../tools/tool-resource-note-store.js";
 import { materializeToolOutput } from "../tools/tool-output-materializer.js";
-import { WorkerHeapCircuitBreaker } from "./worker-heap-circuit-breaker.js";
+import { readWorkerHeapPressure, WorkerHeapCircuitBreaker } from "./worker-heap-circuit-breaker.js";
 import { WorkerToolFanoutController } from "./worker-tool-fanout.js";
 import { compactionRotationRequest, normalizeSessionRotationPolicy } from "./session-rotation.js";
 import { AgentTurnCoordinator } from "./agent-turn-coordinator.js";
@@ -217,7 +217,8 @@ export class AgentManager {
     this.heapCircuitBreaker = new WorkerHeapCircuitBreaker({
       lifecycle: this.sessionLifecycle,
       logger,
-      config: config.pi.heapCircuitBreaker
+      config: config.pi.heapCircuitBreaker,
+      measure: () => readWorkerHeapPressure({ maxWorkerRssMb: this.config.toolExecution.maxWorkerRssMb })
     });
     this.toolFanout = new WorkerToolFanoutController({
       heapCircuitBreaker: this.heapCircuitBreaker,
