@@ -28,6 +28,16 @@ Eliminate predictable AI writing patterns from prose.
 
 8. **Cut quotables.** If it sounds like a pull-quote, rewrite it.
 
+## Public Prose Gate
+
+For public copy, drafting and review are separate passes. After the draft:
+
+1. Read every paragraph as an adversarial editor.
+2. Mark each binary contrast, including semantic variants without the words "not X, but Y".
+3. Rewrite every marked sentence by stating the final claim directly.
+4. Repeat the pass independently for each translated version.
+5. Do not publish or deliver the draft until the marked-pattern count is zero.
+
 ## Quick Checks
 
 Before delivering prose:
@@ -37,7 +47,7 @@ Before delivering prose:
 - Inanimate thing doing a human verb ("the decision emerges")? Name the person.
 - Sentence starts with a Wh- word? Restructure it.
 - Any "here's what/this/that" throat-clearing? Cut to the point.
-- Any "not X, it's Y" contrasts? State Y directly.
+- Any "not X, it's Y" contrasts, including "no longer A; now B," "looks like A; feels like B," or two-sentence equivalents? State B directly.
 - Three consecutive sentences match length? Break one.
 - Paragraph ends with punchy one-liner? Vary it.
 - Em-dash anywhere? Remove it.
