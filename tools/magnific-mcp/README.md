@@ -2,6 +2,12 @@
 
 Thin Magnific adapter over the chat-scoped `mcp-client` profile. Generic tool discovery, exact-name validation, argument conversion, invocation, result normalization, and standard embedded-media materialization belong to `mcp-client`. This adapter delegates those operations while retaining Magnific-specific image generation, upscale, reactive delivery, creation download, and duplicate-delivery safeguards.
 
+Use `action=tools`, `tool=images_generate` to inspect one exact schema without invoking the named tool. Omit `tool` for the full catalog.
+
+`action=generate` accepts `seed` (0–2147483647) and the aspect ratios listed by `images_generate`. Model support varies; `quality` is forwarded as `extraSettings.quality` only when supplied. Check model settings before using it.
+
+Downloads prefer the registered original for the requested identifier and never save a refused preview.
+
 Examples:
 
 - `action=video_plan`, with the plan fields as arguments

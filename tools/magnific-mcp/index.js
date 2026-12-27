@@ -8,7 +8,7 @@ import { claimDelivery, deliveryClaimed } from "./delivery-claims.js";
 import { cancelPendingGenerationWatches, claimTerminalEvent } from "./generation-watch-close.js";
 import { generationWatchTasks } from "./generation-watch-plan.js";
 import { startGeneration } from "./generation-request.js";
-import { callMagnific, findAll, findFirst, findUpload, runMagnificClient } from "./magnific-api.js";
+import { callMagnific, findAll, findFirst, findUpload, registerDownload, waitForCreations, runMagnificClient } from "./magnific-api.js";
 import { extension, mediaKind, outputMime } from "./media-output.js";
 import { transfer } from "./network.js";
 import { pruneState, readState, writeState } from "./state-store.js";
@@ -26,12 +26,12 @@ Usage:
   node index.js run --request-file <json>
 
 Actions:
-  tools              List every tool and input schema currently provided by Magnific MCP
+  tools              List Magnific MCP schemas, optionally filtered by exact name with tool=<name>
   call               Invoke any provided MCP tool. args: tool, arguments
   <MCP tool name>    Invoke it directly; for example action=video_generate with its schema arguments
   balance            Read plan and credit balance without charging credits
   modes              Read available upscale modes and parameters
-  generate           Generate 1–8 images and monitor them reactively. An attached image artifact is used as a reference. args: prompt, mode?, aspectRatio?, count?
+  generate           Generate 1–8 images and monitor them reactively. An attached image artifact is used as a reference. args: prompt, mode?, aspectRatio?, count?, resolution?, seed?, quality?
   watch-generation   Internal interruption-safe generation checker
   collect-generation Download one ready job image. args: jobId, index
   download           Download one completed Magnific image, audio, or video creation as an artifact. args: creationIdentifier
@@ -96,9 +96,8 @@ async function uploadArtifact({ arisa, profile, artifact, maxBytes }) {
 
 async function downloadCreation({ arisa, profile, identifier, paths, chatId, tool = "magnific-mcp" }) {
   const creation = await callMagnific(arisa, profile, "creations_get", { creationIdentifier: identifier });
-  const url = findFirst(creation, ["url", "originalUrl"]);
+  const url = await registerDownload(arisa, profile, identifier, tool, findFirst(creation, ["originalUrl", "url"]));
   if (!url) throw new Error("Completed Magnific creation has no download URL");
-  await callMagnific(arisa, profile, "creations_register_download", { identifiers: [identifier], tool });
   const response = await transfer(url, {}, 120000);
   const bytes = Buffer.from(await response.arrayBuffer());
   const mimeType = outputMime(creation, response.headers.get("content-type") || "application/octet-stream");
@@ -120,7 +119,7 @@ async function downloadCreation({ arisa, profile, identifier, paths, chatId, too
 async function waitForCreation(arisa, profile, identifier, timeoutMs) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    const waited = await callMagnific(arisa, profile, "creations_wait", { identifiers: [identifier], timeoutSeconds: 25 }, 60000);
+    const waited = await waitForCreations(arisa, profile, [identifier], 25);
     const status = clean(findFirst(waited, ["status", "state"])).toLowerCase();
     const url = findFirst(waited, ["url", "originalUrl"]);
     if (url || ["completed", "complete", "succeeded", "success", "failed", "error", "cancelled"].includes(status)) return waited;
@@ -161,6 +160,11 @@ async function mainRun(request) {
   if (action === "tools") {
     const result = await runMagnificClient(arisa, profile, { action: "tools" });
     const tools = Array.isArray(result?.tools) ? result.tools : [];
+    if (clean(args.tool)) {
+      const schema = tools.find(item => item.name === clean(args.tool));
+      if (!schema) return toolError("Unknown Magnific MCP tool");
+      return toolOk({ text: `Schema for ${schema.name}.`, json: schema, mimeType: "application/json" });
+    }
     return toolOk({ text: `${tools.length} tools available from Magnific MCP.`, json: result, mimeType: "application/json" });
   }
 
@@ -224,7 +228,7 @@ async function mainRun(request) {
     }
     if (!undelivered.length) return toolOk({ json: { jobId, status: "delivery-attempted" }, mimeType: "application/json" });
     if (job.status !== "ready" && job.status !== "failed") {
-      const snapshot = await callMagnific(arisa, profile, "creations_wait", { identifiers: job.identifiers, timeoutSeconds: 0 }, 30000);
+      const snapshot = await waitForCreations(arisa, profile, job.identifiers, 0);
       const statuses = generationStatuses(snapshot);
       const terminal = Boolean(findFirst(snapshot, ["allTerminal"])) || (statuses.length >= job.identifiers.length && statuses.every((status) => ["completed", "failed", "error", "cancelled"].includes(status)));
       if (!terminal) return toolOk({ json: { jobId, status: "pending" }, mimeType: "application/json" });

@@ -54,9 +54,22 @@ export function findAll(value, key, found = []) {
   return found;
 }
 
+export function waitForCreations(arisa, profile, creationIdentifiers, timeoutSeconds) {
+  return callMagnific(arisa, profile, "creations_wait", { creationIdentifiers, timeoutSeconds }, timeoutSeconds ? 60000 : 30000);
+}
+
+export async function registerDownload(arisa, profile, identifier, tool, fallbackUrl) {
+  const result = await callMagnific(arisa, profile, "creations_register_download", { creationIdentifiers: [identifier], tool });
+  if (result?.refused?.length) throw new Error("Magnific refused download; preview will not be saved");
+  return result?.originals?.find(item => item.identifier === identifier)?.url || fallbackUrl;
+}
+
 export function findUpload(value) {
   if (!value || typeof value !== "object") return null;
-  if (typeof value.url === "string" && typeof value.path === "string") return value;
+  if (typeof value.path === "string" && value.path) {
+    const url = value.proxyUploadUrl || value.url;
+    if (typeof url === "string" && url) return { ...value, url };
+  }
   for (const child of Object.values(value)) {
     if (child && typeof child === "object") {
       const found = findUpload(child);

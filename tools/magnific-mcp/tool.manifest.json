@@ -1,6 +1,6 @@
 {
   "name": "magnific-mcp",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "toolDependencies": { "mcp-client": "^0.2.0" },
   "description": "Invoke every tool exposed by Magnific MCP, including image, video, audio, design, 3D, library, stock, flow, and workspace operations, with typed artifact downloads.",
   "entry": "index.js",

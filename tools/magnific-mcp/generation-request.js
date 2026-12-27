@@ -17,12 +17,14 @@ export function generationArguments(args = {}) {
   const mode = clean(args.mode || "imagen-nano-banana-2-lite");
   if (!/^[a-z0-9][a-z0-9._-]{0,99}$/.test(mode)) throw new Error("Invalid image model slug");
   const aspectRatio = clean(args.aspectRatio || "1:1");
-  const allowedRatios = new Set(["1:1", "2:3", "3:2", "4:3", "3:4", "5:4", "4:5", "16:9", "9:16", "21:9"]);
+  const allowedRatios = new Set(["1:1", "2:3", "3:2", "4:3", "3:4", "5:4", "4:5", "16:9", "9:16", "21:9", "auto", "1:2", "2:1", "4:1", "1:4", "8:1", "1:8", "3:1", "1:3", "9:21"]);
   if (!allowedRatios.has(aspectRatio)) throw new Error("Unsupported aspectRatio");
-  const count = integer(args.count || 1, 1, 8, "count");
+  const count = integer(args.count ?? 1, 1, 8, "count");
   const value = { prompt, mode, aspectRatio, count };
   if (clean(args.resolution)) value.resolution = clean(args.resolution);
-  if (clean(args.quality)) value.quality = clean(args.quality);
+  const seed = integer(args.seed, 0, 2147483647, "seed");
+  if (seed !== undefined) value.seed = seed;
+  if (clean(args.quality)) value.extraSettings = { quality: clean(args.quality) };
   return value;
 }
 
