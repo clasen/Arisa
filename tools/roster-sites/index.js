@@ -38,9 +38,11 @@ Actions via args.action:
   init      Create/update a domain home page from HTML and ensure the daemon is running. Requires args.domain unless a default is configured.
   publish   Publish a page at /<slug>. Accepts args.domain, args.slug, args.title and HTML text/artifact.
   page-only Update one existing-domain page without rewriting handlers/assets. Retains a backup; args.slug and HTML artifact required.
+  page-restore Restore one page-only backup, including removal of a newly created page. Requires domain, slug, backupId, expectedHtmlHash and confirm=true.
   root-text Publish robots.txt, llms.txt, or sitemap.xml at the domain root from text/artifact. Reload the daemon if reloadRequired is true.
   audio-routes Enable MP3 MIME, content length, HEAD, and byte ranges on a deployed domain. Reload server afterward.
   asset     Publish a file under /assets/<fileName>. Requires an input artifact and args.fileName.
+  asset-revoke Remove one exact asset after a private backup. Requires domain, fileName, expectedHash (SHA-256), confirm=true.
   static-deploy Deploy a complete built static site from a JSON artifact {revision,files:[{path,base64}]}. Existing domains only; retains a chat-scoped backup. Reload the daemon when reloadRequired is true.
   static-restore Restore args.backupId for args.domain. Reload the daemon afterward.
   story-index Publish bilingual Story collection pages from an arisa-site index artifact.
@@ -299,6 +301,14 @@ async function handleRun(request) {
   });
   if (action === 'audio-routes') return (await import('./audio-deploy.js')).deployAudioRoutes(config, domain);
   if (action === "asset") return publishAsset(request, args, config, domain);
+  if (action === 'asset-revoke' || action === 'page-restore') {
+    requireConfig(config, ['wwwPath']);
+    if (!request.chatId || !args.domain || !/^[a-z0-9-]+(?:\.[a-z0-9-]+)*$/.test(domain)) throw new Error('Explicit domain and chat required');
+    if (action === 'asset-revoke') {
+      const backupRoot = path.join(getChatToolStateDir(request.chatId, toolName), 'revoked-assets');
+      return (await import('./asset-revoke.js')).revokeAsset(request, config, domain, backupRoot);
+    }
+  }
   if (action === 'static-deploy') return (await import('./static-deploy.js')).deployStatic(request, config, domain);
   if (action === 'static-restore') return (await import('./static-deploy.js')).restoreStatic(request, config, domain);
   if (action === 'story-index') return (await import('./story-index.js')).publishStoryIndex(request, config, domain);
@@ -308,6 +318,8 @@ async function handleRun(request) {
   const db = await openDb(request.chatId);
   if (action === "domains") return { ok: true, action, domains: await getKnownDomains(db, config.domain) };
   if (action === "list") return { ok: true, action, domain, pages: await getAllPages(db, domain, config.domain) };
+
+  if (action === "page-restore") return (await import('./page-restore.js')).restorePage({ args: { ...args, domain }, chatId: request.chatId, config, backupRoot: path.join(getChatToolStateDir(request.chatId, toolName), 'page-backups'), db });
 
   if (action === "page-only") {
     if (!request.chatId || !domain || !/^[a-z0-9-]+$/.test(args.slug || "") || args.slug === "home") throw new Error("Exact non-home slug, domain and chat required");
