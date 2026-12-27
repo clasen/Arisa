@@ -1,6 +1,6 @@
 {
   "name": "arca-invoice",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Issue explicitly approved ARS C professional-services invoices for final consumers, unidentified under the verified threshold or identified by validated CUIT and name, with durable no-retry issuance, reconciliation and PDF/QR receipts; also provides read-only WSAA/WSFE checks.",
   "entry": "index.js",
   "input": [
@@ -9,7 +9,8 @@
   ],
   "output": [
     "application/json",
-    "application/pdf"
+    "application/pdf",
+    "text/csv"
   ],
   "category": "finance",
   "keywords": [
@@ -18,7 +19,9 @@
     "wsfe",
     "invoice",
     "monotributo",
-    "certificate"
+    "certificate",
+    "ledger",
+    "billing"
   ],
   "configSchema": {
     "PDF_STYLE": {

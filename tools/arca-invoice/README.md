@@ -4,6 +4,8 @@ Version 0.3.0 supports a deliberately narrow fiscal flow: one Factura C for prof
 
 ## Actions
 
+`ledger` exports a UTF-8 CSV with monthly totals for locally authorized invoices matching the configured issuer, environment and point of sale. Optionally pass a four-digit `year`. It does not query ARCA or issue invoices.
+
 Run `node index.js --help` or `node index.js run --request-file <json>` with ARISA_PACKAGE_DIR supplied by Arisa.
 
 - inspect-certificate: local identity, dates, key match and key permissions.
