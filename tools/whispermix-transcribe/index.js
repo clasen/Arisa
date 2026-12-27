@@ -3,7 +3,8 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { spawn } from "node:child_process";
-import { readFile, stat, unlink } from "node:fs/promises";
+import { readFile, realpath, stat, unlink } from "node:fs/promises";
+import { createRequire } from "node:module";
 import defaults from "./config.js";
 
 const toolDir = path.dirname(fileURLToPath(import.meta.url));
@@ -59,7 +60,8 @@ async function convertToWav(inputPath) {
 async function getModel(cache, model, language) {
   const key = `${model}::${language}`;
   if (!cache.has(key)) {
-    const { default: WhisperMix } = await import("whispermix");
+    const entry = await realpath(createRequire(import.meta.url).resolve("whispermix"));
+    const { default: WhisperMix } = await import(pathToFileURL(entry).href);
     cache.set(key, new WhisperMix({ model, language }));
   }
   return cache.get(key);

@@ -1,5 +1,6 @@
 {
   "name": "whispermix-transcribe",
+  "version": "1.0.1",
   "description": "Transcribe audio files locally with WhisperMix using a persistent daemon that keeps the model warm.",
   "entry": "index.js",
   "daemon": {
