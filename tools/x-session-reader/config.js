@@ -1,5 +1,7 @@
 export default {
   X_COOKIES: "",
+  BRIDGE_DEVICE_ID: "",
+  EXPECTED_ACCOUNT_HANDLE: "",
   CHROME_EXECUTABLE_PATH: "",
   BROWSER_CACHE_MAX_MB: "64",
   HEADLESS: "true"

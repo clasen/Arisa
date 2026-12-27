@@ -5,6 +5,7 @@ import { chromium } from "playwright";
 import defaults from "./config.js";
 import { cacheBudgetBytes, chromiumCacheArgs } from "./browser-cache.js";
 import { buildTargetValidation } from "./target-validation.js";
+import { verifySignedInAccount, selectBookmarksTab } from "./account-guard.js";
 
 const toolName = "x-session-reader";
 const bridgeToolName = "browser-session-bridge";
@@ -54,6 +55,9 @@ Config:
   X_COOKIES  Optional fallback JSON cookie array exported from your browser, or a raw Cookie header. The tool first tries browser-session-bridge x.com sessions.
   CHROME_EXECUTABLE_PATH optional Chrome/Chromium executable path for Playwright.
   HEADLESS true|false.
+  BRIDGE_DEVICE_ID optional pinned browser profile; no fallback when missing.
+  EXPECTED_ACCOUNT_HANDLE optional required signed-in handle for bookmarks.
+  Bookmark reads always verify own profile navigation and account switcher.
 
 Notes:
   - export=true returns a document artifact instead of inline text.
@@ -180,7 +184,6 @@ async function collectVisiblePosts(page, options) {
   const seen = new Set();
   let idle = 0;
   let attempts = 0;
-  let lastHeight = 0;
   for (let attempt = 0; attempt < maxScrolls && posts.length < maxResults && idle < idleLimit; attempt += 1) {
     attempts = attempt + 1;
     const visible = await extractPosts(page, maxResults, includeReplies);
@@ -193,10 +196,8 @@ async function collectVisiblePosts(page, options) {
       added += 1;
       if (posts.length >= maxResults) break;
     }
-    const height = await page.evaluate(() => document.documentElement.scrollHeight).catch(() => 0);
-    if (added === 0 && height === lastHeight) idle += 1;
+    if (added === 0) idle += 1;
     else idle = 0;
-    lastHeight = height;
     if (onProgress) await onProgress({ posts, attempt, added, idle });
     if (posts.length >= maxResults || idle >= idleLimit) break;
     await page.evaluate(() => window.scrollBy(0, Math.floor(window.innerHeight * 1.2))).catch(() => {});
@@ -235,23 +236,23 @@ function formatMarkdown(title, posts) {
   ].join("\n");
 }
 
-function exportBody(format, action, username, posts) {
+function exportBody(format, action, username, posts, account, validation) {
   if (format === "csv") return { body: formatCsv(posts), mimeType: "text/csv", extension: "csv" };
   if (format === "markdown" || format === "md") {
     const title = action === "bookmarks" ? "X/Twitter bookmarks export" : `X/Twitter @${username} posts export`;
     return { body: formatMarkdown(title, posts), mimeType: "text/markdown", extension: "md" };
   }
   return {
-    body: JSON.stringify({ action, username: action === "bookmarks" ? null : username, exportedAt: new Date().toISOString(), count: posts.length, posts }, null, 2),
+    body: JSON.stringify({ action, username: action === "bookmarks" ? null : username, exportedAt: new Date().toISOString(), account, validation, count: posts.length, posts }, null, 2),
     mimeType: "application/json",
     extension: "json"
   };
 }
 
-async function writeExportFile({ request, action, username, posts, format }) {
+async function writeExportFile({ request, action, username, posts, format, account, validation }) {
   const tmpDir = request.chatId != null ? getChatToolTmpDir(request.chatId, toolName) : getToolTmpDir(toolName);
   await mkdir(tmpDir, { recursive: true });
-  const { body, mimeType, extension } = exportBody(format, action, username, posts);
+  const { body, mimeType, extension } = exportBody(format, action, username, posts, account, validation);
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const base = action === "bookmarks" ? "x-bookmarks" : `x-${username || "profile"}-posts`;
   const fileName = `${base}-${stamp}.${extension}`;
@@ -273,28 +274,37 @@ function formatPosts(title, posts, emptyMessage) {
   ].join("\n\n");
 }
 
-async function loadBridgeSession(chatId) {
-  if (chatId == null || chatId === "") return null;
+async function loadBridgeSession(chatId, deviceId) {
+  if (chatId == null || chatId === "") {
+    if (deviceId) throw new Error('Pinned bridge sessions require a chat');
+    return null;
+  }
   const stateDir = getChatToolStateDir(chatId, bridgeToolName);
-  const sessionPath = path.join(stateDir, "sessions", "x.com.json");
+  if (deviceId && !/^[A-Za-z0-9_-]+$/.test(deviceId)) throw new Error('Invalid bridge device ID');
+  const sessionPath = deviceId
+    ? path.join(stateDir, 'device-sessions', deviceId, 'x.com.json')
+    : path.join(stateDir, "sessions", "x.com.json");
   try {
     const session = JSON.parse((await readFile(sessionPath, "utf8")).replace(/^\uFEFF/, ""));
-    return Array.isArray(session.cookies) && session.cookies.length ? session : null;
+    if (Array.isArray(session.cookies) && session.cookies.length) return session;
+    if (deviceId) throw new Error('Pinned session unavailable');
+    return null;
   } catch (error) {
-    if (error?.code === "ENOENT") return null;
-    throw new Error(`Could not read ${bridgeToolName} x.com session: ${error.message || error}`);
+    if (error?.code === "ENOENT" && !deviceId) return null;
+    throw new Error(`Could not read ${bridgeToolName} x.com session`);
   }
 }
 
 async function loadConfig(request) {
   const config = await loadToolConfig(toolName, defaults, request.chatId ?? null);
-  const bridgeSession = await loadBridgeSession(request.chatId ?? null);
+  const bridgeSession = await loadBridgeSession(request.chatId ?? null, config.BRIDGE_DEVICE_ID);
   return {
     config: bridgeSession ? { ...config, X_COOKIES: JSON.stringify(bridgeSession.cookies) } : config,
     sessionAuthorization: bridgeSession ? {
       source: "browser-session-bridge",
       capturedAt: bridgeSession.capturedAt,
-      receivedAt: bridgeSession.receivedAt
+      receivedAt: bridgeSession.receivedAt,
+      deviceId: config.BRIDGE_DEVICE_ID || null
     } : { source: "tool-config" }
   };
 }
@@ -328,10 +338,10 @@ async function run(requestFile) {
   }
 
   const wantsExport = boolArg(args.export ?? args.download, false);
-  const maxCap = wantsExport ? 1000 : 100;
+  const maxCap = wantsExport ? 10000 : 100;
   const maxResults = Math.min(Math.max(intArg(args.maxResults, wantsExport ? 250 : 3), 1), maxCap);
   const includeReplies = boolArg(args.includeReplies, false);
-  const maxScrolls = Math.min(Math.max(intArg(args.maxScrolls, wantsExport ? 150 : 8), 1), 500);
+  const maxScrolls = Math.min(Math.max(intArg(args.maxScrolls, wantsExport ? 150 : 8), 1), 3000);
   const idleLimit = Math.min(Math.max(intArg(args.idleLimit, wantsExport ? 12 : 8), 1), 50);
   const scrollDelayMs = Math.min(Math.max(intArg(args.scrollDelayMs, wantsExport ? 900 : 1200), 100), 10000);
   const format = String(args.format || "json").toLowerCase();
@@ -362,6 +372,8 @@ async function run(requestFile) {
     });
     await browser.addCookies(cookies);
     const page = await browser.newPage();
+    let accessBlocked = false;
+    page.on('response', response => { if (new URL(response.url()).hostname === 'x.com' && [401,403,429].includes(response.status())) accessBlocked = true; });
     const targetUrl = action === "bookmarks" ? "https://x.com/i/bookmarks" : `https://x.com/${encodeURIComponent(username)}`;
     await page.goto(targetUrl, { waitUntil: "domcontentloaded", timeout: 60000 });
     await page.waitForSelector('article[data-testid="tweet"], [data-testid="emptyState"], input[name="text"], [data-testid="loginButton"]', { timeout: 30000 }).catch(() => {});
@@ -370,6 +382,10 @@ async function run(requestFile) {
       console.log(JSON.stringify(toolError("X session is not logged in or requires verification. Refresh X_COOKIES from your browser and try again.")));
       return;
     }
+    const account = action === 'bookmarks'
+      ? await verifySignedInAccount(page, config.EXPECTED_ACCOUNT_HANDLE || args.expectedAccountHandle)
+      : null;
+    if (action === 'bookmarks') await selectBookmarksTab(page);
     let latestExport = null;
     const collection = await collectVisiblePosts(page, {
       maxResults,
@@ -377,9 +393,10 @@ async function run(requestFile) {
       maxScrolls,
       idleLimit,
       scrollDelayMs,
-      onProgress: wantsExport ? async ({ posts, attempt, added }) => {
-        if (added > 0 || attempt % 5 === 0) latestExport = await writeExportFile({ request, action, username, posts, format });
-      } : null
+      onProgress: async ({ posts, attempt, added }) => {
+        if (accessBlocked || /\/i\/flow\/login/.test(page.url()) || await page.locator('iframe[src*="captcha"], input[name="text"], [data-testid="loginButton"]').count()) throw new Error('X access challenge, login, denial or rate limit detected; collection stopped without retry.');
+        if (wantsExport && (added > 0 || attempt % 5 === 0)) latestExport = await writeExportFile({ request, action, username, posts, format, account });
+      }
     });
 
     const { posts, attempts, idle } = collection;
@@ -397,13 +414,15 @@ async function run(requestFile) {
       capturedAt: sessionAuthorization.capturedAt,
       receivedAt: sessionAuthorization.receivedAt
     });
+    if (account) validation.account = account;
+    validation.authorization.deviceId = sessionAuthorization.deviceId || null;
     if (validation.target.status !== "validated") {
       console.log(JSON.stringify(toolError("X authorization was available, but the requested target could not be validated. No success is claimed; refresh the current x.com session or inspect X verification.")));
       return;
     }
 
     if (wantsExport) {
-      latestExport = await writeExportFile({ request, action, username, posts, format });
+      latestExport = await writeExportFile({ request, action, username, posts, format, account, validation });
       console.log(JSON.stringify(toolOk({
         text: `Exported ${posts.length} ${action === "bookmarks" ? "bookmark" : "post"}${posts.length === 1 ? "" : "s"}.`,
         filePath: latestExport.filePath,
