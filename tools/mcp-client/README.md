@@ -16,6 +16,12 @@ Chat-scoped client for remote MCP servers over Streamable HTTP.
 
 Tool discovery, exact-name validation, JSON argument conversion, result normalization, size limits, and standard embedded image/audio/video materialization are generic client responsibilities. Provider adapters should delegate these operations and retain only provider-specific orchestration and artifact resolution.
 
+## Device authorization
+
+Each `oauth-start` sends a fresh S256 PKCE challenge. The verifier stays in encrypted pending state and goes only to the token endpoint during polling. Existing authorizations started without PKCE can still finish.
+
+If the device endpoint rejects a cached client with `invalid_client`, the tool registers a replacement and retries once when dynamic registration is available. Set `refreshClient=true` to request a new registration directly. Neither path replaces a client with stored access or refresh tokens. Failed starts leave the saved profile unchanged.
+
 ## Security
 
 Profiles and credentials are scoped to the requesting chat. OAuth credentials are encrypted with AES-256-GCM using a generated infrastructure key stored with mode `0600`. Output never includes access tokens, refresh tokens, client secrets, or device codes.

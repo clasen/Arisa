@@ -1,3 +1,5 @@
+import { randomBytes, createHash } from 'node:crypto';
+
 const DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
 
 async function jsonRequest(fetchFn, url, init = {}) {
@@ -64,17 +66,29 @@ function formBody(values) {
   return form;
 }
 
-export async function startDeviceAuthorization(fetchFn, endpoint, credentials = {}) {
+export async function startDeviceAuthorization(fetchFn, endpoint, credentials = {}, { refreshClient = false } = {}) {
   const { resource, metadata } = await discoverOAuth(fetchFn, endpoint);
   if (!metadata.device_authorization_endpoint) throw new Error("The authorization server does not offer OAuth device authorization");
-  const client = credentials.client?.clientId ? credentials.client : await registerPublicClient(fetchFn, metadata);
+  const canReplace = !credentials.tokens?.accessToken && !credentials.tokens?.refreshToken;
+  const reuse = credentials.client?.clientId && !(refreshClient && canReplace);
+  let client = reuse ? credentials.client : await registerPublicClient(fetchFn, metadata);
   const scope = (resource.scopes_supported || metadata.scopes_supported || []).filter((item) => item !== "offline_access").join(" ");
-  const result = await jsonRequest(fetchFn, metadata.device_authorization_endpoint, {
+  const verifier = randomBytes(48).toString('base64url');
+  const challenge = createHash('sha256').update(verifier).digest('base64url');
+  const authorize = (client) => jsonRequest(fetchFn, metadata.device_authorization_endpoint, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
-    body: formBody({ client_id: client.clientId, client_secret: client.clientSecret, scope, resource: resource.resource })
+    body: formBody({ client_id: client.clientId, client_secret: client.clientSecret, scope, resource: resource.resource, code_challenge_method: 'S256', code_challenge: challenge })
   });
-  if (!result.ok || !result.json?.device_code) throw new Error(`OAuth device authorization failed with HTTP ${result.status}`);
+  let result = await authorize(client);
+  if (reuse && canReplace && metadata.registration_endpoint && !result.ok && result.json?.error === "invalid_client") {
+    client = await registerPublicClient(fetchFn, metadata);
+    result = await authorize(client);
+  }
+  if (!result.ok || !result.json?.device_code) {
+    const code = ["invalid_client", "unauthorized_client", "invalid_request", "invalid_scope", "access_denied", "invalid_target"].find(value => value === result.json?.error);
+    throw new Error(`OAuth device authorization failed with HTTP ${result.status}${code ? `: ${code}` : ""}`);
+  }
   const now = Date.now();
   return {
     credentials: {
@@ -89,6 +103,7 @@ export async function startDeviceAuthorization(fetchFn, endpoint, credentials = 
       },
       pending: {
         deviceCode: result.json.device_code,
+        verifier,
         userCode: result.json.user_code,
         verificationUri: result.json.verification_uri,
         verificationUriComplete: result.json.verification_uri_complete || "",
@@ -117,6 +132,7 @@ export async function pollDeviceAuthorization(fetchFn, credentials) {
     body: formBody({
       grant_type: DEVICE_GRANT,
       device_code: pending.deviceCode,
+      code_verifier: pending.verifier,
       client_id: credentials.client.clientId,
       client_secret: credentials.client.clientSecret,
       resource: credentials.oauth.resource

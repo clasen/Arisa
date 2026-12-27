@@ -25,7 +25,7 @@ Actions via args.action:
   register    Save a chat-scoped HTTPS MCP endpoint. args: profile, endpoint
   profiles    List profiles without credentials
   probe       Read OAuth discovery metadata. args: profile
-  oauth-start Start OAuth device authorization. args: profile
+  oauth-start Start OAuth device authorization. args: profile, refreshClient=true (optional, unauthenticated profiles only)
   oauth-poll  Check a pending device authorization. args: profile
   oauth-watch Internal one-shot OAuth watcher that reschedules only while pending
   tools       Connect and list MCP tools and schemas. args: profile
@@ -182,7 +182,13 @@ async function execute(request) {
 
   if (action === "oauth-start") {
     const credentials = await openCredentials(globalStateDir, profile.sealedCredentials);
-    const started = await startDeviceAuthorization(fetchFn, endpoint, credentials);
+    let started;
+    try {
+      started = await startDeviceAuthorization(fetchFn, endpoint, credentials, { refreshClient: truthy(args.refreshClient) });
+    } catch (error) {
+      if (/^OAuth (client registration|device authorization) failed with HTTP \d{3}(: [a-z_]+)?$/.test(error.message)) return toolError(error.message);
+      throw error;
+    }
     const watchId = randomUUID();
     started.credentials.pending.watchId = watchId;
     profile = await saveCredentials(globalStateDir, stateDir, state, name, profile, started.credentials, {

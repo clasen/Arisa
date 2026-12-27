@@ -1,6 +1,6 @@
 {
   "name": "mcp-client",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Connect to allowlisted remote MCP servers, dynamically expose every discovered tool, normalize MCP results, materialize typed media, and manage OAuth with chat-scoped profiles.",
   "entry": "index.js",
   "input": ["text/plain", "application/json", "image/*", "application/pdf", "application/octet-stream"],

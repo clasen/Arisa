@@ -173,7 +173,7 @@ Generate and upscale images directly through Magnific MCP, with interruption-saf
 - **Accepts:** `image/jpeg`, `image/png`, `image/webp`, `application/json`, `text/plain`
 - **Produces:** images, `application/json`, `text/plain`
 - **Setup:** authenticated Magnific profile in `mcp-client`
-- **Tool dependencies:** `mcp-client@^0.1.0`
+- **Tool dependencies:** `mcp-client@^0.2.0`
 - **Install footprint:** **Medium**, one tool dependency and a remote Magnific account
 
 ### [`mcp-client`](./mcp-client/)
