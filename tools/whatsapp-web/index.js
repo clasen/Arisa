@@ -1022,6 +1022,7 @@ async function captureIncomingMessage(ownerChatId, message) {
 class SessionManager {
   constructor() {
     this.sessions = new Map();
+    this.pendingClients = new Map();
     this.idleShutdownMs = number(config.IDLE_SHUTDOWN_MS, 300000);
   }
 
@@ -1035,6 +1036,18 @@ class SessionManager {
   }
 
   async ensureClient(chatId) {
+    const key = normalizeChatId(chatId);
+    if (this.pendingClients.has(key)) return this.pendingClients.get(key);
+    const pending = this.createClient(key);
+    this.pendingClients.set(key, pending);
+    try {
+      return await pending;
+    } finally {
+      if (this.pendingClients.get(key) === pending) this.pendingClients.delete(key);
+    }
+  }
+
+  async createClient(chatId) {
     const normalizedChatId = normalizeChatId(chatId);
     const existing = this.sessions.get(normalizedChatId);
     if (existing?.client) {

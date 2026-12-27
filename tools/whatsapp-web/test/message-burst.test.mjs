@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { burstBypassNames, createMessageBurstCoordinator, explicitlyInvokesBypassName } from "../message-burst.js";
 
-function harness() {
+function harness({ failures = 0 } = {}) {
   const states = new Map();
   const enqueued = [];
   const timers = new Map();
@@ -11,7 +11,10 @@ function harness() {
   const coordinator = createMessageBurstCoordinator({
     readState: async (chatId) => structuredClone(states.get(chatId) || { bursts: {} }),
     writeState: async (chatId, state) => { states.set(chatId, structuredClone(state)); },
-    enqueue: async (chatId, items, metadata) => { enqueued.push({ chatId, items, metadata }); },
+    enqueue: async (chatId, items, metadata) => {
+      if (failures-- > 0) throw new Error("Temporary IPC failure");
+      enqueued.push({ chatId, items, metadata });
+    },
     windowMs: 4_000,
     bypassNames: ["helper"],
     now: () => clock,
@@ -39,6 +42,22 @@ function harness() {
 function message(id, body) {
   return { id, from: "group@g.us", body, receivedAt: new Date().toISOString(), type: "chat" };
 }
+
+test("retries a failed timed enqueue without waiting for another incoming message", async () => {
+  const run = harness({ failures: 1 });
+  await run.coordinator.add(7, message("a", "hello"));
+  run.advance(4_000);
+  await run.fireLatest();
+  assert.equal(run.enqueued.length, 0);
+  assert.equal(run.timers.size, 1);
+  run.advance(2_000);
+  await run.fireLatest();
+  assert.equal(run.enqueued.length, 1);
+  assert.equal(run.timers.size, 0);
+  assert.deepEqual(run.enqueued[0].items.map((item) => item.message.id), ["a"]);
+  await run.coordinator.flush(7, "7:group@g.us");
+  assert.equal(run.enqueued.length, 1);
+});
 
 test("recognizes explicit configured invocations without substring false positives", () => {
   assert.deepEqual(burstBypassNames(" Helper, Arisa "), ["helper", "arisa"]);

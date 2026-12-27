@@ -48,6 +48,7 @@ export function createMessageBurstCoordinator({
 }) {
   const delayMs = boundedWindow(windowMs);
   const timers = new Map();
+  const retries = new Map();
   const lanes = new Map();
 
   function serialized(ownerChatId, operation) {
@@ -63,7 +64,14 @@ export function createMessageBurstCoordinator({
     if (timers.has(key)) clearTimer(timers.get(key));
     const timer = setTimer(() => {
       timers.delete(key);
-      flush(ownerChatId, key).catch(() => {});
+      return flush(ownerChatId, key).then(() => {
+        retries.delete(key);
+      }).catch((error) => {
+        const attempt = Math.min((retries.get(key) || 0) + 1, 6);
+        retries.set(key, attempt);
+        console.error("WhatsApp burst enqueue failed; retry scheduled", error?.name || "Error");
+        schedule(ownerChatId, key, now() + Math.min(60_000, 1000 * 2 ** attempt));
+      });
     }, Math.max(0, dueAt - now()));
     timer?.unref?.();
     timers.set(key, timer);
