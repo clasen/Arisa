@@ -51,8 +51,9 @@ async function importLegacy(db: DatabaseSync, legacyFile: string, chatId: ChatId
 
 async function initialize(db: DatabaseSync, legacyFile: string, chatId: ChatId) {
   const version = () => db.prepare("PRAGMA user_version").get()!.user_version;
-  if (version() === 1) return;
-  if (version() !== 0) throw new Error("Unsupported artifact database version");
+  const initialVersion = version();
+  if (initialVersion === 1) return;
+  if (initialVersion !== 0) throw new Error("Unsupported artifact database version");
   db.exec("BEGIN IMMEDIATE");
   try {
     // Another process may have completed migration while this connection waited.

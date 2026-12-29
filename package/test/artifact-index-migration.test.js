@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdtemp, writeFile, readFile, rm, stat } from "node:fs/promises";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 import os from "node:os";
 import path from "node:path";
@@ -75,6 +75,31 @@ test("separate processes migrate and append without lost writes", async (t) => {
     child.on("exit", code => code === 0 ? resolve() : reject(new Error(stderr)));
   })));
   assert.equal((await withArtifactIndex(f, db => listRecentArtifacts(db, 100))).length, 62);
+});
+
+test("accepts a migration completed by another process right after the version is read", async (t) => {
+  const f = await fixture(t);
+  await writeFile(f.legacyFile, JSON.stringify(artifacts));
+  const moduleUrl = new URL("../src/core/artifacts/artifact-index.js", import.meta.url).href;
+  const prepare = DatabaseSync.prototype.prepare;
+  let migrated = false;
+  t.mock.method(DatabaseSync.prototype, "prepare", function (sql) {
+    const statement = prepare.call(this, sql);
+    if (migrated || sql !== "PRAGMA user_version") return statement;
+    migrated = true;
+    return {
+      get() {
+        const row = statement.get();
+        execFileSync(process.execPath, ["--input-type=module", "-e", `
+          import {withArtifactIndex} from ${JSON.stringify(moduleUrl)};
+          await withArtifactIndex(${JSON.stringify(f)}, () => {});
+        `], { stdio: ["ignore", "ignore", "pipe"] });
+        return row;
+      }
+    };
+  });
+  assert.deepEqual(await withArtifactIndex(f, db => listRecentArtifacts(db, 20)), artifacts.toReversed());
+  assert.equal(migrated, true);
 });
 
 test("recent queries reject oversized results instead of materializing the whole selection", async (t) => {
