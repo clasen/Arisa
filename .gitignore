@@ -5,6 +5,7 @@ node_modules/
 # Compiled TypeScript entry points and modules
 /package/bin/*.js
 /package/src/**/*.js
+/package/bundled/
 
 # Runtime state, artifacts index, and downloaded media (see src/core/artifacts)
 data/

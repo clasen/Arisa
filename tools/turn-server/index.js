@@ -17,6 +17,7 @@ const { loadToolConfig } = await importCore("core/tools/tool-config.js");
 const { createDaemonRuntime } = await importCore("core/tools/daemon-runtime.js");
 const { isProcessAlive, readJson, writeJson } = await importCore("core/tools/daemon-processes.js");
 const { loadDaemonPolicy } = await importCore("core/tools/daemon-policy.js");
+const { listSystemProcesses, terminateProcess } = await importCore("runtime/process-inspection.js");
 const daemon = createDaemonRuntime({ toolName, entryPath, autoStart: true });
 const stateRoot = daemon.paths.root;
 const paths = {
@@ -41,16 +42,20 @@ The signaling service should expose credentials through /signaling/ice-servers.
 `);
 }
 
+async function saveSecret(secret) {
+  await writeFile(paths.secretFile, `${secret}\n`, { mode: 0o600 });
+  return secret;
+}
+
+// The secret file always holds the effective secret because signaling-server reads it.
 async function ensureSecret(config) {
   await mkdir(paths.root, { recursive: true });
-  if (config.secret) return config.secret;
+  if (config.secret) return saveSecret(config.secret);
   try {
     const existing = (await readFile(paths.secretFile, "utf8")).trim();
     if (existing) return existing;
   } catch {}
-  const secret = randomBytes(32).toString("base64url");
-  await writeFile(paths.secretFile, `${secret}\n`, { mode: 0o600 });
-  return secret;
+  return saveSecret(randomBytes(32).toString("base64url"));
 }
 
 function makeCoturnConfig(config, secret) {
@@ -113,18 +118,18 @@ async function spawnCoturn() {
   }
 }
 
+// A PID file can outlive a reboot, so confirm the PID still belongs to this coturn.
+async function findCoturnPid(policy) {
+  const { pid } = await readJson(paths.coturnPidFile, {});
+  if (!pid) return null;
+  const processes = await listSystemProcesses({ timeoutMs: policy.healthTimeoutMs });
+  const owned = processes.some((record) => record.pid === pid && record.command.includes(paths.configFile));
+  return owned ? pid : null;
+}
+
 async function stopCoturn(policy) {
-  const current = await readJson(paths.coturnPidFile, {});
-  if (isProcessAlive(current.pid)) {
-    try { process.kill(current.pid, "SIGTERM"); } catch {}
-    const startedAt = Date.now();
-    while (isProcessAlive(current.pid) && Date.now() - startedAt < policy.stopTimeoutMs) {
-      await new Promise((resolve) => setTimeout(resolve, policy.queuePollIntervalMs));
-    }
-    if (isProcessAlive(current.pid)) {
-      try { process.kill(current.pid, "SIGKILL"); } catch {}
-    }
-  }
+  const pid = await findCoturnPid(policy);
+  if (pid) await terminateProcess(pid, { forceAfterMs: policy.stopTimeoutMs });
   await rm(paths.coturnPidFile, { force: true });
 }
 
@@ -243,13 +248,13 @@ async function stop() {
 
 async function status() {
   const pid = await daemon.getPid();
-  const coturn = await readJson(paths.coturnPidFile, {});
+  const coturnPid = await findCoturnPid(await loadDaemonPolicy());
   return {
     ...(await readJson(paths.statusFile, { state: "stopped" })),
     pid: pid || null,
     alive: isProcessAlive(pid),
-    coturnPid: coturn.pid || null,
-    coturnAlive: isProcessAlive(coturn.pid),
+    coturnPid,
+    coturnAlive: Boolean(coturnPid),
     paths
   };
 }
@@ -277,3 +282,5 @@ try {
 } catch (error) {
   console.log(JSON.stringify(resultError(error)));
 }
+
+export { ensureSecret, paths, stopCoturn };

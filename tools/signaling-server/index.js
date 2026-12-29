@@ -55,20 +55,34 @@ function safeId(value, fallback, maxLength) {
 }
 
 function requestUrl(req) {
-  return new URL(req.url || "/", "http://localhost");
+  return URL.parse(req.url || "/", "http://localhost");
 }
 
-function send(ws, payload) {
-  if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(payload));
+function encode(payload) {
+  return Buffer.from(JSON.stringify(payload));
+}
+
+function deliver(ws, data, { maxBufferedBytes }) {
+  if (ws.readyState !== ws.OPEN) return;
+  if (ws.bufferedAmount > maxBufferedBytes) {
+    ws.terminate();
+    return;
+  }
+  ws.send(data, { binary: false });
+}
+
+function send(ws, payload, config) {
+  deliver(ws, encode(payload), config);
 }
 
 function roomSnapshot(room) {
   return [...room.peers.keys()];
 }
 
-function broadcast(room, payload, exceptPeer = null) {
+function broadcast(room, payload, config, exceptPeer) {
+  const data = encode(payload);
   for (const [peer, client] of room.peers) {
-    if (peer !== exceptPeer) send(client.ws, payload);
+    if (peer !== exceptPeer) deliver(client.ws, data, config);
   }
 }
 
@@ -76,73 +90,117 @@ function getRoom(roomId, config) {
   let room = rooms.get(roomId);
   if (!room) {
     if (rooms.size >= config.maxRooms) return null;
-    room = { id: roomId, peers: new Map(), createdAt: Date.now(), lastEmptyAt: null };
+    room = { id: roomId, peers: new Map(), createdAt: Date.now() };
     rooms.set(roomId, room);
   }
   return room;
 }
 
-function removePeer(client) {
+function removePeer(client, config) {
   if (!client.roomId || !client.peerId) return;
   const room = rooms.get(client.roomId);
   if (!room) return;
   const existing = room.peers.get(client.peerId);
   if (existing?.ws !== client.ws) return;
   room.peers.delete(client.peerId);
-  broadcast(room, { type: "peer-left", peer: client.peerId }, client.peerId);
-  if (room.peers.size === 0) room.lastEmptyAt = Date.now();
-}
-
-function pruneRooms(config) {
-  const now = Date.now();
-  for (const [id, room] of rooms) {
-    if (room.peers.size === 0 && room.lastEmptyAt && now - room.lastEmptyAt > config.roomIdleTtlMs) {
-      rooms.delete(id);
-    }
+  if (room.peers.size === 0) {
+    rooms.delete(client.roomId);
+    return;
   }
+  broadcast(room, { type: "peer-left", peer: client.peerId }, config, client.peerId);
 }
 
-function error(ws, code, message) {
-  send(ws, { type: "error", code, message });
+function error(ws, code, message, config) {
+  send(ws, { type: "error", code, message }, config);
 }
 
-function relay(room, from, msg, allowedTypes) {
+function relay(room, from, msg, allowedTypes, config) {
   if (!allowedTypes.has(msg.type)) return false;
   const payload = { ...msg, from };
   delete payload.to;
   if (typeof msg.to === "string" && msg.to) {
     const target = room.peers.get(msg.to);
     if (!target) return false;
-    send(target.ws, payload);
+    send(target.ws, payload, config);
   } else {
-    broadcast(room, payload, from);
+    broadcast(room, payload, config, from);
   }
   return true;
 }
 
-function makeClientJs(basePath) {
-  return `class ArisaSignaling extends EventTarget {\n  constructor({ url, room, peer } = {}) {\n    super();\n    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';\n    this.room = room || 'default';\n    this.peer = peer || crypto.randomUUID();\n    this.url = url || proto + '//' + location.host + '${basePath}/ws?room=' + encodeURIComponent(this.room) + '&peer=' + encodeURIComponent(this.peer);\n    this.ws = new WebSocket(this.url);\n    this.ws.addEventListener('message', (event) => {\n      let data;\n      try { data = JSON.parse(event.data); } catch { return; }\n      this.dispatchEvent(new CustomEvent(data.type, { detail: data }));\n      if (this['on' + data.type]) this['on' + data.type](data);\n    });\n    this.ws.addEventListener('open', () => this.dispatchEvent(new Event('open')));\n    this.ws.addEventListener('close', () => this.dispatchEvent(new Event('close')));\n  }\n  on(type, fn) { this.addEventListener(type, (event) => fn(event.detail)); return this; }\n  send(type, payload = {}) { this.ws.send(JSON.stringify({ type, ...payload })); }\n  offer(to, sdp) { this.send('offer', { to, sdp }); }\n  answer(to, sdp) { this.send('answer', { to, sdp }); }\n  ice(to, candidate) { this.send('ice', { to, candidate }); }\n  message(data, to) { this.send('message', { to, data }); }\n  broadcast(data) { this.send('broadcast', { data }); }\n}\nwindow.ArisaSignaling = ArisaSignaling;\n`;
+function makeClientJs(publicBaseUrl) {
+  return `{
+  const scriptUrl = document.currentScript?.src || ${JSON.stringify(`${publicBaseUrl}/client.js`)};
+  const socketUrl = (room, peer) => {
+    const url = new URL('ws', scriptUrl);
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    url.search = new URLSearchParams({ room, peer });
+    return url.href;
+  };
+  window.ArisaSignaling = class ArisaSignaling extends EventTarget {
+    constructor({ url, room, peer } = {}) {
+      super();
+      this.room = room || 'default';
+      this.peer = peer || crypto.randomUUID();
+      this.url = url || socketUrl(this.room, this.peer);
+      this.pending = [];
+      this.ws = new WebSocket(this.url);
+      this.ws.addEventListener('message', (event) => {
+        let data;
+        try { data = JSON.parse(event.data); } catch { return; }
+        this.dispatchEvent(new CustomEvent(data.type, { detail: data }));
+        if (this['on' + data.type]) this['on' + data.type](data);
+      });
+      this.ws.addEventListener('open', () => {
+        for (const message of this.pending.splice(0)) this.ws.send(message);
+        this.dispatchEvent(new Event('open'));
+      });
+      this.ws.addEventListener('close', () => this.dispatchEvent(new Event('close')));
+    }
+    on(type, fn) { this.addEventListener(type, (event) => fn(event.detail)); return this; }
+    send(type, payload = {}) {
+      const message = JSON.stringify({ type, ...payload });
+      if (this.ws.readyState === WebSocket.CONNECTING) this.pending.push(message);
+      else this.ws.send(message);
+    }
+    offer(to, sdp) { this.send('offer', { to, sdp }); }
+    answer(to, sdp) { this.send('answer', { to, sdp }); }
+    ice(to, candidate) { this.send('ice', { to, candidate }); }
+    message(data, to) { this.send('message', { to, data }); }
+    broadcast(data) { this.send('broadcast', { data }); }
+  };
+}
+`;
 }
 
-async function hydrateTurnConfig(options) {
-  const config = { ...options };
-  if (!config.turnUrls?.length) {
-    const host = new URL(config.publicBaseUrl).hostname;
-    config.turnUrls = [`turn:${host}:3478?transport=udp`, `turn:${host}:3478?transport=tcp`];
+function withTurnUrls(options) {
+  if (options.turnUrls?.length) return options;
+  const host = new URL(options.publicBaseUrl).hostname;
+  return { ...options, turnUrls: [`turn:${host}:3478?transport=udp`, `turn:${host}:3478?transport=tcp`] };
+}
+
+async function readManagedTurnSecret() {
+  try {
+    return (await readFile(path.join(getToolStateDir("turn-server"), "secret"), "utf8")).trim();
+  } catch (error) {
+    if (error.code === "ENOENT") return "";
+    throw error;
   }
-  if (!config.turnSecret && !config.turnUsername && !config.turnCredential) {
-    try {
-      config.turnSecret = (await readFile(path.join(getToolStateDir("turn-server"), "secret"), "utf8")).trim();
-    } catch {}
-  }
-  return config;
+}
+
+// Read on demand: turn-server may create or rotate its secret after this daemon starts.
+async function withTurnSecret(config) {
+  if (config.turnSecret || config.turnUsername || config.turnCredential) return config;
+  return { ...config, turnSecret: await readManagedTurnSecret() };
 }
 
 function iceServers(config) {
   const servers = [];
   if (config.stunUrls?.length) servers.push({ urls: config.stunUrls });
   if (config.turnUrls?.length && config.turnSecret) {
-    const username = String(Math.floor(Date.now() / 1000) + Number(config.turnTtlSeconds || 3600));
+    const expiresAt = Math.floor(Date.now() / 1000) + Number(config.turnTtlSeconds || 3600);
+    // coturn applies user-quota to the part after ":", so each response needs its own id.
+    const username = `${expiresAt}:${randomUUID()}`;
     const credential = createHmac("sha1", config.turnSecret).update(username).digest("base64");
     servers.push({ urls: config.turnUrls, username, credential, credentialType: "password" });
   } else if (config.turnUrls?.length && config.turnUsername && config.turnCredential) {
@@ -211,6 +269,7 @@ Limits:
   max rooms: ${config.maxRooms}
   max peers per room: ${config.maxPeersPerRoom}
   max message bytes: ${config.maxMessageBytes}
+  max unread bytes per peer: ${config.maxBufferedBytes} (slower peers are disconnected)
 
 Endpoints:
   GET ${config.basePath}
@@ -226,11 +285,18 @@ function createServer(options = {}) {
   const config = { ...defaults, ...options };
   config.basePath = normalizeBasePath(config.basePath);
   config.port = Number(config.port || defaults.port);
+  // Room for one maximum-size message from every peer in a full room.
+  config.maxBufferedBytes = config.maxPeersPerRoom * config.maxMessageBytes;
   const wsPath = `${config.basePath}/ws`;
   const allowedRelayTypes = new Set(["offer", "answer", "ice", "candidate", "signal", "message", "broadcast"]);
 
-  const server = http.createServer((req, res) => {
+  async function handleRequest(req, res) {
     const url = requestUrl(req);
+    if (!url) {
+      res.writeHead(400, { "content-type": "application/json; charset=utf-8" });
+      res.end(JSON.stringify({ ok: false, error: "bad_request" }));
+      return;
+    }
     if (url.pathname === config.basePath || url.pathname === `${config.basePath}/`) {
       res.writeHead(200, { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*" });
       res.end(JSON.stringify({
@@ -245,8 +311,9 @@ function createServer(options = {}) {
       return;
     }
     if (url.pathname === `${config.basePath}/help`) {
+      const help = makeHelpText(await withTurnSecret(config));
       res.writeHead(200, { "content-type": "text/plain; charset=utf-8", "access-control-allow-origin": "*", "cache-control": "public, max-age=300" });
-      res.end(makeHelpText(config));
+      res.end(help);
       return;
     }
     if (url.pathname === `${config.basePath}/health`) {
@@ -255,24 +322,33 @@ function createServer(options = {}) {
       return;
     }
     if (url.pathname === `${config.basePath}/ice-servers`) {
-      res.writeHead(200, { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", "cache-control": "public, max-age=300" });
-      res.end(JSON.stringify({ iceServers: iceServers(config) }));
+      const servers = iceServers(await withTurnSecret(config));
+      res.writeHead(200, { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", "cache-control": "no-store" });
+      res.end(JSON.stringify({ iceServers: servers }));
       return;
     }
     if (url.pathname === `${config.basePath}/client.js`) {
       res.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "access-control-allow-origin": "*", "cache-control": "public, max-age=300" });
-      res.end(makeClientJs(config.basePath));
+      res.end(makeClientJs(config.publicBaseUrl));
       return;
     }
     res.writeHead(404, { "content-type": "application/json; charset=utf-8" });
     res.end(JSON.stringify({ ok: false, error: "not_found" }));
+  }
+
+  const server = http.createServer((req, res) => {
+    handleRequest(req, res).catch((err) => {
+      console.error(err?.stack || err);
+      if (!res.headersSent) res.writeHead(500, { "content-type": "application/json; charset=utf-8" });
+      res.end(JSON.stringify({ ok: false, error: "internal_error" }));
+    });
   });
 
   const wss = new WebSocketServer({ noServer: true, maxPayload: config.maxMessageBytes });
 
   server.on("upgrade", (req, socket, head) => {
     const url = requestUrl(req);
-    if (url.pathname !== wsPath) {
+    if (url?.pathname !== wsPath) {
       socket.destroy();
       return;
     }
@@ -283,14 +359,16 @@ function createServer(options = {}) {
     const roomId = safeId(url.searchParams.get("room"), "default", 128);
     const peerId = safeId(url.searchParams.get("peer"), randomUUID(), 64);
     const client = { ws, roomId, peerId, alive: true };
+    // Rejected sockets can still emit protocol errors while they close.
+    ws.on("error", () => removePeer(client, config));
     const room = getRoom(roomId, config);
     if (!room) {
-      error(ws, "too_many_rooms", "Room limit reached");
+      error(ws, "too_many_rooms", "Room limit reached", config);
       ws.close(1013, "too_many_rooms");
       return;
     }
     if (!room.peers.has(peerId) && room.peers.size >= config.maxPeersPerRoom) {
-      error(ws, "room_full", "Room is full");
+      error(ws, "room_full", "Room is full", config);
       ws.close(1013, "room_full");
       return;
     }
@@ -301,23 +379,21 @@ function createServer(options = {}) {
 
     const peersBeforeJoin = roomSnapshot(room).filter((peer) => peer !== peerId);
     room.peers.set(peerId, client);
-    room.lastEmptyAt = null;
-    send(ws, { type: "joined", room: roomId, peer: peerId, peers: peersBeforeJoin });
-    broadcast(room, { type: "peer-joined", peer: peerId }, peerId);
+    send(ws, { type: "joined", room: roomId, peer: peerId, peers: peersBeforeJoin }, config);
+    broadcast(room, { type: "peer-joined", peer: peerId }, config, peerId);
 
     ws.on("pong", () => { client.alive = true; });
     ws.on("message", (buffer) => {
       let msg;
-      try { msg = JSON.parse(buffer.toString("utf8")); } catch { error(ws, "bad_json", "Message must be JSON"); return; }
-      if (!msg || typeof msg.type !== "string") { error(ws, "bad_message", "Message needs a type"); return; }
-      if (msg.type === "ping") { send(ws, { type: "pong", t: Date.now() }); return; }
+      try { msg = JSON.parse(buffer.toString("utf8")); } catch { error(ws, "bad_json", "Message must be JSON", config); return; }
+      if (!msg || typeof msg.type !== "string") { error(ws, "bad_message", "Message needs a type", config); return; }
+      if (msg.type === "ping") { send(ws, { type: "pong", t: Date.now() }, config); return; }
       if (msg.type === "leave") { ws.close(1000, "leave"); return; }
       const activeRoom = rooms.get(roomId);
-      if (!activeRoom) { error(ws, "room_missing", "Room no longer exists"); return; }
-      if (!relay(activeRoom, peerId, msg, allowedRelayTypes)) error(ws, "not_delivered", "Message was not delivered");
+      if (!activeRoom) { error(ws, "room_missing", "Room no longer exists", config); return; }
+      if (!relay(activeRoom, peerId, msg, allowedRelayTypes, config)) error(ws, "not_delivered", "Message was not delivered", config);
     });
-    ws.on("close", () => removePeer(client));
-    ws.on("error", () => removePeer(client));
+    ws.on("close", () => removePeer(client, config));
   });
 
   const heartbeat = setInterval(() => {
@@ -328,7 +404,6 @@ function createServer(options = {}) {
         client.ws.ping();
       }
     }
-    pruneRooms(config);
   }, config.peerHeartbeatMs);
   heartbeat.unref();
 
@@ -364,7 +439,7 @@ async function signalingHealth(config) {
 }
 
 async function runDaemon() {
-  let configOptions = await hydrateTurnConfig(await loadToolConfig(toolName, defaults));
+  let configOptions = withTurnUrls(await loadToolConfig(toolName, defaults));
   let active = createServer(configOptions);
 
   async function startServer() {
@@ -377,7 +452,7 @@ async function runDaemon() {
     healthCheck: () => signalingHealth(active.config),
     recover: async () => {
       await active.close();
-      configOptions = await hydrateTurnConfig(await loadToolConfig(toolName, defaults));
+      configOptions = withTurnUrls(await loadToolConfig(toolName, defaults));
       active = createServer(configOptions);
       await startServer();
       return true;
@@ -427,7 +502,7 @@ if (!argv.length || argv.includes("--help") || argv[0] === "help") {
   });
 } else if (argv[0] === "serve") {
   const flags = parseArgs(argv.slice(1));
-  const configOptions = await hydrateTurnConfig(await loadToolConfig(toolName, defaults));
+  const configOptions = withTurnUrls(await loadToolConfig(toolName, defaults));
   if (flags.port != null) configOptions.port = flags.port;
   if (flags["base-path"] != null) configOptions.basePath = flags["base-path"];
   const { server, config } = createServer(configOptions);

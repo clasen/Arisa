@@ -5,7 +5,6 @@ export default {
   maxRooms: 1000,
   maxPeersPerRoom: 32,
   maxMessageBytes: 64 * 1024,
-  roomIdleTtlMs: 5 * 60 * 1000,
   peerHeartbeatMs: 30 * 1000,
   stunUrls: ["stun:stun.l.google.com:19302"],
   turnUrls: [],

@@ -25,13 +25,7 @@ The tool uses coturn REST API credentials:
 
 ## Signaling integration
 
-Start signaling with:
-
-```bash
-SIGNALING_TURN_URLS='turn:arisa.sh:3478?transport=udp,turn:arisa.sh:3478?transport=tcp' \
-SIGNALING_TURN_SECRET='<same secret>' \
-node tools/signaling-server/index.js serve
-```
+`signaling-server` picks up this tool's secret automatically when both run on the same Arisa instance. For a TURN server managed elsewhere, set `turnUrls` and `turnSecret` in the `config.js` of `signaling-server`.
 
 Then clients can use:
 

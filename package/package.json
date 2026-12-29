@@ -9,6 +9,8 @@
   },
   "files": [
     "bin/*.js",
+    "bundled",
+    "scripts/on-demand.mjs",
     "src/**/*.js",
     "src/official-tools.lock.json",
     "test",
@@ -18,7 +20,7 @@
     "pnpm-workspace.yaml"
   ],
   "scripts": {
-    "build": "tsc && node -e \"require('node:fs').chmodSync('bin/arisa.js', 0o755)\"",
+    "build": "tsc && node scripts/build-resources.mjs && node -e \"require('node:fs').chmodSync('bin/arisa.js', 0o755)\"",
     "typecheck": "tsc --noEmit",
     "start": "node src/index.js",
     "bootstrap": "node src/index.js --bootstrap",

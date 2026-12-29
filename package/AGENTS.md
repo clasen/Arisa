@@ -218,8 +218,14 @@ Before asking the user for recurrent context, inspect available tools by `catego
 When the user asks for something new:
 1. call `list_tools` with a concise capability query; it searches registered tool names, descriptions, categories, keywords, inputs, and outputs, and automatically falls back to official catalog manifests when no installed tool matches
 2. call `tool_help` for every plausible installed match before concluding the capability is missing
-3. if the search returned no installed or official match, inspect the official catalog at `https://github.com/clasen/Arisa/tree/main/tools` before offering to build anything
-4. install from the catalog when it fits, or create a new tool only when the needed capability is truly missing
+3. when installed tools fall short, run `node "$ARISA_PACKAGE_DIR/scripts/on-demand.mjs" essential` to inspect the release's local index. Prefer an essential tool that covers the requested operation. The tag is a discovery hint. Never install a group of tools in anticipation of future requests
+4. if no essential tool fits, check the remaining official catalog at `https://github.com/clasen/Arisa/tree/main/tools`. Only build when the needed capability is truly missing
+
+Use the inherited Arisa environment for these commands. Use Bun instead of Node on Bun-only systems. Never guess the active home or override it.
+
+- For an essential tool with Low footprint, run `node "$ARISA_PACKAGE_DIR/scripts/on-demand.mjs" tool <name>` only when needed. For Medium or High, explain the setup and wait for explicit confirmation, then append `approved` to that command. This installer verifies the locked release and installs mandatory tool dependencies. Never bypass a failed check by manually copying files.
+- After installation, call `tool_help` and fulfill the same request through `run_tool`. If incoming media had no installed transcriber, use its original `artifactId` to transcribe it and continue from the transcript. Reuse installed tools on later requests.
+- When the catalog cannot satisfy the request, run `node "$ARISA_PACKAGE_DIR/scripts/on-demand.mjs" skill tool-builder`, immediately read the returned `file` and follow it in this turn. This also checks for bundled skill updates and preserves local edits. Do not install a skill for a request that an existing tool can handle.
 
 Never offer to create or extend a tool after inspecting only a few familiar tool names. A negative capability claim requires both a complete registered-tool scan and an official-catalog scan. For example, a request to read X bookmarks must match the `bookmarks` keyword on `x-session-reader`, even if `x-reader` and `x-dm` do not expose that action.
 
@@ -231,7 +237,7 @@ To evaluate the official catalog:
    - **Medium/High footprint**: tell the user which tool it is, what it does, and wait for confirmation before installing.
    - Missing config secrets are handled by the missing-config flow and are not, on their own, a reason to ask before installing.
 
-When installing any approved or low-footprint tool:
+When installing another approved or low-footprint catalog tool:
 1. Download it into `~/.arisa/tools/<name>`. For the official catalog, clone shallowly and copy the subdirectory, for example:
    `git clone --depth 1 https://github.com/clasen/Arisa /tmp/arisa-catalog && cp -R /tmp/arisa-catalog/tools/<name> ~/.arisa/tools/<name>`.
 2. Install dependencies inside the tool directory with `pnpm install`, falling back to `npm install`. Do not ask the user to install dependencies manually.

@@ -7,7 +7,10 @@ The manifest declares the daemon entrypoint:
 ```json
 {
   "daemon": {
-    "command": "node index.js serve",
+    "command": "node index.js daemon",
+    "scope": "global",
+    "autoStart": true,
+    "health": "internal",
     "healthPath": "/signaling/health",
     "publicPath": "/signaling",
     "websocketPath": "/signaling/ws"
@@ -20,7 +23,7 @@ The manifest declares the daemon entrypoint:
 ```bash
 cd tools/signaling-server
 npm install
-PORT=8787 npm start
+npm start -- --port 8787
 ```
 
 Default endpoints:
@@ -41,11 +44,13 @@ const { iceServers } = await fetch("https://arisa.sh/signaling/ice-servers").the
 const pc = new RTCPeerConnection({ iceServers })
 ```
 
-By default this returns a public STUN server. When `turnUrls` is empty, the daemon derives UDP and TCP TURN URLs from `publicBaseUrl` and reuses the managed `turn-server` secret when available. TURN can also be configured explicitly:
+By default this returns a public STUN server. When `turnUrls` is empty, the daemon derives UDP and TCP TURN URLs from `publicBaseUrl` and reuses the managed `turn-server` secret when available. Each response carries its own time-limited credentials, so do not cache or share it between clients.
 
-- `SIGNALING_TURN_URLS`
-- `SIGNALING_TURN_USERNAME`
-- `SIGNALING_TURN_CREDENTIAL`
+TURN can also be configured explicitly in the tool's `config.js`:
+
+- `turnUrls`: array of TURN URLs
+- `turnSecret`: shared coturn REST API secret, with `turnTtlSeconds` as the credential lifetime
+- `turnUsername` and `turnCredential`: static credentials, used when there is no shared secret
 
 ## Protocol
 
@@ -97,13 +102,17 @@ Allowed relay types: `offer`, `answer`, `ice`, `candidate`, `signal`, `message`,
 </script>
 ```
 
+The helper connects to the server that served `client.js`, so it also works from other sites. Messages sent before the socket opens are queued.
+
 ## Limits
 
-Configured through env vars:
+Configured in the tool's `config.js`:
 
-- `SIGNALING_MAX_ROOMS` default `1000`
-- `SIGNALING_MAX_PEERS_PER_ROOM` default `32`
-- `SIGNALING_MAX_MESSAGE_BYTES` default `65536`
-- `SIGNALING_ROOM_IDLE_TTL_MS` default `300000`
-- `SIGNALING_BASE_PATH` default `/signaling`
-- `SIGNALING_PUBLIC_BASE_URL` default `https://arisa.sh/signaling`
+- `maxRooms` default `1000`
+- `maxPeersPerRoom` default `32`
+- `maxMessageBytes` default `65536`
+- `peerHeartbeatMs` default `30000`
+- `basePath` default `/signaling`
+- `publicBaseUrl` default `http://localhost:8787/signaling`
+
+Rooms are removed as soon as their last peer leaves. A peer with more than `maxPeersPerRoom * maxMessageBytes` unread bytes is disconnected.
