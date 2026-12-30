@@ -21,7 +21,7 @@
   ],
   "scripts": {
     "build": "tsc && node scripts/build-resources.mjs && node -e \"require('node:fs').chmodSync('bin/arisa.js', 0o755)\"",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "bun check --no-script",
     "start": "node src/index.js",
     "bootstrap": "node src/index.js --bootstrap",
     "test": "npm run build && node --test"
